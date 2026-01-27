@@ -1,9 +1,13 @@
 package site.okkul.be.domain.exam.controller;
 
+import java.util.Map;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import site.okkul.be.domain.exam.Service.LiveKitService;
 import site.okkul.be.domain.exam.docs.ExamControllerDocs;
 import site.okkul.be.domain.exam.dto.*;
 
@@ -13,7 +17,10 @@ import java.util.stream.IntStream;
 
 @RestController
 @RequestMapping("/exam")
+@RequiredArgsConstructor
 public class ExamController implements ExamControllerDocs {
+
+	private final LiveKitService liveKitService;
 
     @Override
     @PostMapping("/start")
@@ -167,4 +174,12 @@ public class ExamController implements ExamControllerDocs {
 
         return ResponseEntity.ok(dummy);
     }
+
+
+	@GetMapping("/live")
+	public ResponseEntity<Map<String, Object>> getJoinInfo() {
+		return ResponseEntity.ok(liveKitService.getJoinInfo(
+				"1", UUID.randomUUID().toString()
+		));
+	}
 }
