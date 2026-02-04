@@ -20,8 +20,7 @@ ARG PROFILE=production
 
 # 빌드 실행 (Vite가 .env 파일을 자동으로 읽음)
 RUN npm run build -- --mode ${PROFILE}
-RUN echo "Grepping for Project ID in final JS files..."
-RUN grep -r "okkul-941fa" /app/dist || echo "Value not found in dist"
+
 # --------------------------------------------------------
 # 2단계: Production Stage (Nginx로 배포)
 # --------------------------------------------------------
