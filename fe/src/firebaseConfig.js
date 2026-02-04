@@ -18,4 +18,3 @@ const app = initializeApp(firebaseConfig);
 
 // Firestore 인스턴스 내보내기
 export const db = getFirestore(app);
-
