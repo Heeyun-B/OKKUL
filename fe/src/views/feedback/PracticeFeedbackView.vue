@@ -10,6 +10,8 @@ const route = useRoute();
 // 피드백 데이터 상태
 const errorMessage = ref('');
 const allQuestions = ref([]); // 연습 세션의 모든 문항
+const practiceTypeName = ref('');
+const practiceTopicTitle = ref('');
 const selectedQuestionIndex = ref(0); // 현재 선택된 문항 인덱스
 const selectedAttemptIndex = ref(0); // 현재 선택된 시도 인덱스
 const selectedCorrectionIndex = ref(null);
@@ -114,6 +116,8 @@ const loadFeedback = async () => {
     }
 
     allQuestions.value = data.questions;
+    practiceTypeName.value = data.typeName || '';
+    practiceTopicTitle.value = data.topicTitle || '';
 
     // 2. 초기 문항 및 시도 설정
     if (questionId) {
@@ -186,7 +190,13 @@ const selectCorrection = (index) => {
             목록으로
           </button>
         <div class="header-text-group">
-            <h1 class="feedback-title">{{ allQuestions[0]?.topicTitle || '연습 결과' }} 연습</h1>
+            <h1 class="feedback-title">
+              {{ 
+                (practiceTypeName === 'INTRO' || practiceTypeName === 'INTRODUCTION') 
+                ? '자기소개 연습' 
+                : (practiceTopicTitle ? practiceTopicTitle + ' 연습' : '연습 결과') 
+              }}
+            </h1>
           </div>
         </div>
 
