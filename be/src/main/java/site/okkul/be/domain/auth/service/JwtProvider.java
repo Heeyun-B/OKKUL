@@ -84,7 +84,7 @@ public class JwtProvider {
 
 		if (roles != null && !roles.isEmpty()) {
 			List<String> roleClaims = roles.stream()
-					.map(UserRole::getAuthority)
+					.map(UserRole::name) // getAuthority() 대신 name() 사용 (Enum 이름 자체)
 					.toList();
 
 			builder.claim("roles", roleClaims);
@@ -103,7 +103,9 @@ public class JwtProvider {
 		List<String> roles = claims.get("roles", List.class);
 		Collection<? extends GrantedAuthority> authorities = (roles == null || roles.isEmpty())
 				? List.of(new SimpleGrantedAuthority("ROLE_USER"))
-				: roles.stream().map(SimpleGrantedAuthority::new).toList();
+				: roles.stream()
+				.map(role -> new SimpleGrantedAuthority("ROLE_" + role)) // "ROLE_" 접두사 추가
+				.toList();
 
 
 		// UserDetails 객체 생성 (Principal)
