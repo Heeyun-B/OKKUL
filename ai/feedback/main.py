@@ -27,7 +27,7 @@ app.add_middleware(
 )
 
 GMS_KEY = os.environ.get("GMS_KEY")
-GEMINI_URL = "https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+GEMINI_URL = "https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent"
 
 # Whisper용 OpenAI 클라이언트
 client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"))
