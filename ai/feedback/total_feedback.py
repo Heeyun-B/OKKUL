@@ -1,6 +1,6 @@
 import os
 import json
-from typing import List
+from typing import List, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, ConfigDict
 from dotenv import load_dotenv
@@ -23,14 +23,14 @@ class ExamQuestionResult(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
     
     question_order: int = Field(..., description="문항 번호 (1~15)", example=1, alias="questionOrder")
-    stt_script: str = Field(..., description="사용자 원본 발화 텍스트", alias="sttScript")
-    improved_answer: str = Field(..., description="AI 교정 모범 답안", alias="improvedAnswer")
-    relevance_score: int = Field(..., description="질문 부합도 점수 (0-100)", example=85, alias="relevanceScore")
-    logic_score: int = Field(..., description="논리 전개 점수 (0-100)", example=80, alias="logicScore")
-    vocab_score: int = Field(..., description="어휘 사용 점수 (0-100)", example=75, alias="vocabScore")
-    grammar_score: int = Field(..., description="문법 정확도 점수 (0-100)", example=70, alias="grammarScore")
-    fluency_score: int = Field(..., description="발화 유창성 점수 (0-100)", example=90, alias="fluencyScore")
-    logic_feedback: str = Field(..., description="문항별 개별 피드백 내용", alias="logicFeedback")
+    stt_script: Optional[str] = Field("", description="사용자 원본 발화 텍스트", alias="sttScript")
+    improved_answer: Optional[str] = Field("", description="AI 교정 모범 답안", alias="improvedAnswer")
+    relevance_score: Optional[int] = Field(0, description="질문 부합도 점수 (0-100)", example=85, alias="relevanceScore")
+    logic_score: Optional[int] = Field(0, description="논리 전개 점수 (0-100)", example=80, alias="logicScore")
+    vocab_score: Optional[int] = Field(0, description="어휘 사용 점수 (0-100)", example=75, alias="vocabScore")
+    grammar_score: Optional[int] = Field(0, description="문법 정확도 점수 (0-100)", example=70, alias="grammarScore")
+    fluency_score: Optional[int] = Field(0, description="발화 유창성 점수 (0-100)", example=90, alias="fluencyScore")
+    logic_feedback: Optional[str] = Field("", description="문항별 개별 피드백 내용", alias="logicFeedback")
 
 class ExamReportResponse(BaseModel):
     """최종 생성된 종합 리포트 응답 형식"""
