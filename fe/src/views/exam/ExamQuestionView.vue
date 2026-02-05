@@ -46,6 +46,52 @@ const totalExamTime = ref(0); // 전체 시험 경과 시간
 let totalTimer = null; // 전체 타이머
 
 // 포맷팅된 시간 (전체 시험 시간)
+// Hybrid STT States
+const whisperTranscript = ref("");
+const tempTranscript = ref("");
+const interimTranscript = ref("");
+const whisperSocket = ref(null);
+let audioContext = null;
+let audioProcessor = null;
+let audioSource = null;
+
+// 다운샘플링 유틸리티
+const downsampleBuffer = (buffer, sampleRate, outSampleRate) => {
+  if (outSampleRate >= sampleRate) {
+    return buffer;
+  }
+  const sampleRateRatio = sampleRate / outSampleRate;
+  const newLength = Math.round(buffer.length / sampleRateRatio);
+  const result = new Float32Array(newLength);
+  let offsetResult = 0;
+  let offsetBuffer = 0;
+  while (offsetResult < result.length) {
+    const nextOffsetBuffer = Math.round((offsetResult + 1) * sampleRateRatio);
+    let accum = 0, count = 0;
+    for (let i = offsetBuffer; i < nextOffsetBuffer && i < buffer.length; i++) {
+      accum += buffer[i];
+      count++;
+    }
+    result[offsetResult] = accum / count;
+    offsetResult++;
+    offsetBuffer = nextOffsetBuffer;
+  }
+  return result;
+};
+
+// Update Display Helper
+const updateSttDisplay = () => {
+  const part1 = whisperTranscript.value.trim();
+  const part2 = tempTranscript.value.trim();
+  const part3 = interimTranscript.value.trim();
+  
+  let combined = part1;
+  if (part2) combined += (combined ? " " : "") + part2;
+  if (part3) combined += (combined ? " " : "") + part3;
+  
+  sttResult.value = combined;
+  finalTranscriptAccumulated.value = (part1 + " " + part2).trim() + " ";
+};
 const formattedTotalTime = computed(() => {
   const mins = Math.floor(totalExamTime.value / 60);
   const secs = totalExamTime.value % 60;
@@ -192,6 +238,7 @@ const initializeExam = async () => {
   }
 };
 
+
 // 오디오 재생
 const togglePlay = () => {
   if (!currentQuestion.value?.audioUrl) return;
@@ -248,6 +295,11 @@ const resetQuestionState = () => {
   sttResult.value = "";
   finalTranscriptAccumulated.value = "";
   
+  // Hybrid STT Reset
+  whisperTranscript.value = "";
+  tempTranscript.value = "";
+  interimTranscript.value = "";
+  
   if (replayTimer) clearTimeout(replayTimer);
   
   resetRecordingState();
@@ -266,9 +318,44 @@ const startRecording = async () => {
     canReplay.value = false;
     playCount.value = 2; // 재생 기회 소진 (버튼 비활성화)
     
+    // 1. WebSocket 연결
+    const wsUrl = "wss://ai.dev.okkul.site/ws/transcribe";
+    whisperSocket.value = new WebSocket(wsUrl);
+    whisperSocket.value.onopen = () => console.log("[WS] Exam: Connected");
+    whisperSocket.value.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === 'full' && data.text) {
+          whisperTranscript.value += data.text + " ";
+          tempTranscript.value = ""; 
+          updateSttDisplay();
+        }
+      } catch (e) { console.error(e); }
+    };
+
+    // 2. AudioContext
+    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    audioSource = audioContext.createMediaStreamSource(stream);
+    audioProcessor = audioContext.createScriptProcessor(4096, 1, 1);
+    audioProcessor.onaudioprocess = (e) => {
+      if (whisperSocket.value && whisperSocket.value.readyState === WebSocket.OPEN) {
+        const inputData = e.inputBuffer.getChannelData(0);
+        const downsampled = downsampleBuffer(inputData, audioContext.sampleRate, 16000);
+        whisperSocket.value.send(downsampled);
+      }
+    };
+    audioSource.connect(audioProcessor);
+    audioProcessor.connect(audioContext.destination);
+
+    // 3. MediaRecorder
     mediaRecorder = new MediaRecorder(stream);
     audioChunks = [];
     sttResult.value = "";
+    
+    // States 초기화
+    whisperTranscript.value = "";
+    tempTranscript.value = "";
+    interimTranscript.value = "";
 
     if (!recognition) {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -283,15 +370,18 @@ const startRecording = async () => {
     }
 
     recognition.onresult = (event) => {
-      let interimTranscript = '';
+      let currentInterim = '';
+      let newFinal = '';
       for (let i = event.resultIndex; i < event.results.length; ++i) {
         if (event.results[i].isFinal) {
-          finalTranscriptAccumulated.value += event.results[i][0].transcript + ' ';
+          newFinal += event.results[i][0].transcript + ' ';
         } else {
-          interimTranscript += event.results[i][0].transcript;
+          currentInterim += event.results[i][0].transcript;
         }
       }
-      sttResult.value = finalTranscriptAccumulated.value + interimTranscript;
+      tempTranscript.value += newFinal;
+      interimTranscript.value = currentInterim;
+      updateSttDisplay();
     };
 
     recognition.onend = () => {
@@ -309,8 +399,8 @@ const startRecording = async () => {
       await submitAnswer(audioBlob);
     };
     
-    const audioContext = new AudioContext();
-    const analyser = audioContext.createAnalyser();
+    // Volume Meter
+    const analyser = audioContext.createAnalyser(); // Reuse context
     const microphone = audioContext.createMediaStreamSource(stream);
     microphone.connect(analyser);
     analyser.fftSize = 512;
@@ -349,8 +439,24 @@ const stopRecording = () => {
     clearInterval(recordingTimer);
     clearInterval(volumeMonitor);
     mediaRecorder.stream.getTracks().forEach(track => track.stop());
-    if (recognition) {
-      recognition.stop();
+    
+    if (recognition) recognition.stop();
+    
+    if (whisperSocket.value) {
+      whisperSocket.value.close();
+      whisperSocket.value = null;
+    }
+    if (audioProcessor) {
+      audioProcessor.disconnect();
+      audioSource.disconnect();
+      audioProcessor = null;
+      audioSource = null;
+    }
+    // audioContext는 volume meter 등에서도 쓸 수 있으니 닫지 않거나, 여기선 닫아도 됨.
+    // startRecording에서 매번 새로 만드므로 닫는 게 안전.
+    if (audioContext) {
+      audioContext.close().catch(()=>{});
+      audioContext = null;
     }
   }
 };
