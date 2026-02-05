@@ -215,6 +215,8 @@ const koreanScript = ref("");
 const maxChars = 1000;
 const sttResult = ref("");
 const finalTranscriptAccumulated = ref("");
+// const pendingWhisper = ref(""); // Removed Hybrid Choice
+// const snapshotWebSpeechLen = ref(0); // Removed Hybrid Choice
 const isRecording = ref(false);
 const recordingTime = ref(0);
 let recognition = null;
@@ -312,10 +314,18 @@ const initAudioRecording = async () => {
         const data = JSON.parse(event.data);
         if (data.type === 'full' && data.text) {
           console.log("[WS] Whisper Result:", data.text);
-          // Whisper 결과가 오면 tempTranscript(Web Speech Final)를 비우고 Whisper 결과로 채움 (보정 효과)
-          // 주의: 단순 대치가 아니라 누적
+          
+          // Auto-Replace Logic:
+          // 1. Whisper 결과가 도착하면 즉시 확정 텍스트에 추가
           whisperTranscript.value += data.text + " ";
-          tempTranscript.value = ""; // 보정되었으므로 임시 버퍼 클리어
+          
+          // 2. 현재 쌓여있는 Web Speech 임시 버퍼(tempString)를 비움
+          //    (Whisper가 해당 구간을 대체했다고 가정)
+          //    주의: 사용자가 말을 계속 하고 있다면 tempTranscript에 다음 문장이 일부 들어있을 수 있음.
+          //    하지만 VAD(Silence) 기반 트리거이므로, 문장이 끝난 시점일 가능성이 높음.
+          //    더 정교하게 하려면 snapshotLen을 쓰지만, 자동 모드에서는 즉시 비우는게 자연스러움.
+          tempTranscript.value = ""; 
+          
           updateSttDisplay();
         }
       } catch (e) {
@@ -426,7 +436,16 @@ const toggleRecording = async () => {
     recordedDuration.value = 0;
     sttResult.value = "";
     recordingTime.value = 0;
+    recordedBlob.value = null;
+    recordedDuration.value = 0;
+    sttResult.value = "";
+    recordingTime.value = 0;
     finalTranscriptAccumulated.value = "";
+    
+    // STT 관련 변수 초기화 (중요: 이전 기록 삭제)
+    whisperTranscript.value = "";
+    tempTranscript.value = "";
+    interimTranscript.value = "";
 
     try {
       recognition.start();
@@ -507,6 +526,14 @@ const pollForFeedback = (practiceAnswerId) => {
     }
   }, 3000); // 3초마다 폴링
 };
+
+// ============================================
+// Whisper 결과 수락/거절 (Hybrid Choice) - REMOVED for Auto Mode
+// ============================================
+/* 
+const acceptWhisper = () => { ... }
+const rejectWhisper = () => { ... }
+*/
 
 const analyze = async () => {
   if (!currentQuestion.value || !recordedBlob.value) {
@@ -1388,6 +1415,8 @@ textarea:focus {
   border-color: var(--primary-color);
   box-shadow: 0 0 0 4px var(--primary-light);
 }
+
+/* Whisper 제안 스타일 - REMOVED */
 
 textarea::placeholder {
   color: var(--text-tertiary);
