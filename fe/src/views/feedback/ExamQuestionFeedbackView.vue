@@ -65,6 +65,25 @@ const selectSentence = (index) => {
 const goBack = () => {
   router.push({ path: '/exam/feedback', query: { examId: examId.value, num: num.value } });
 };
+
+// 복사 기능 관련
+const showCopyToast = ref(false);
+const copiedStatus = ref({}); // { [id]: boolean }
+
+const handleCopy = async (text, id) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    copiedStatus.value[id] = true;
+    showCopyToast.value = true;
+    
+    setTimeout(() => {
+      copiedStatus.value[id] = false;
+      showCopyToast.value = false;
+    }, 2000);
+  } catch (err) {
+    console.error('복사 실패:', err);
+  }
+};
 </script>
 
 <template>
@@ -106,24 +125,44 @@ const goBack = () => {
       <main class="tab-content">
         <!-- 1. 종합 피드백 탭 -->
         <div v-if="activeTab === 'comprehensive'" class="comprehensive-tab">
-          <div class="answer-comparison">
+          <div class="answer-comparison selectable-text-area">
             <div class="card answer-card">
-              <h3 class="card-title">내 답변 (STT)</h3>
+              <div class="card-header-with-action">
+                <h3 class="card-title">내 답변 (STT)</h3>
+                <button @click="handleCopy(detailData.sttScript, 'stt')" class="copy-btn" :class="{ copied: copiedStatus['stt'] }" title="복사하기">
+                  <span class="material-icons-outlined">{{ copiedStatus['stt'] ? 'check' : 'content_copy' }}</span>
+                  {{ copiedStatus['stt'] ? '복사됨' : '복사' }}
+                </button>
+              </div>
               <div class="script-box user-answer">
                 {{ detailData.sttScript || '답변 데이터가 없습니다.' }}
               </div>
             </div>
             <div class="card answer-card ai-card">
-              <h3 class="card-title">오꿀쌤의 추천 답변</h3>
+              <div class="card-header-with-action">
+                <h3 class="card-title">오꿀쌤의 추천 답변</h3>
+                <button @click="handleCopy(detailData.improvedAnswer, 'ai')" class="copy-btn highlight" :class="{ copied: copiedStatus['ai'] }" title="복사하기">
+                  <span class="material-icons-outlined">{{ copiedStatus['ai'] ? 'check' : 'content_copy' }}</span>
+                  {{ copiedStatus['ai'] ? '복사됨' : '복사' }}
+                </button>
+              </div>
               <div class="script-box ai-answer">
                 {{ detailData.improvedAnswer || '교정된 답변이 없습니다.' }}
               </div>
             </div>
           </div>
 
+          <!-- 복사 알림 토스트 -->
+          <Transition name="toast">
+            <div v-if="showCopyToast" class="copy-toast">
+              <span class="material-icons">check_circle</span>
+              클립보드에 복사되었습니다!
+            </div>
+          </Transition>
+
           <div class="card feedback-summary-card">
             <h3 class="card-title">종합 피드백 내용</h3>
-            <div class="okkul-feedback">
+            <div class="okkul-feedback selectable-text-area">
               <img :src="okkulSvg" alt="Okkul" class="okkul-img" />
               <div class="feedback-texts">
                 <template v-if="detailData.categoryFeedback">
@@ -149,7 +188,7 @@ const goBack = () => {
         </div>
 
         <!-- 2. 문제 개별 피드백 탭 -->
-        <div v-else class="individual-tab">
+        <div v-else class="individual-tab selectable-text-area">
           <div class="card highlight-card">
             <h3 class="card-title">문장별 교정 내용</h3>
             <p class="guide-text">아래 교정 항목을 클릭하면 지문에서 해당 위치가 하이라이트됩니다.</p>
@@ -313,8 +352,113 @@ const goBack = () => {
 .card-title {
   font-size: 1.25rem;
   font-weight: 800;
-  margin-bottom: 20px;
+  margin-bottom: 0;
   color: var(--text-primary);
+}
+
+.card-header-with-action {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.copy-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-primary);
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.copy-btn:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  transform: translateY(-1px);
+}
+
+.copy-btn.highlight {
+  border-color: var(--primary-color);
+  color: #8B7300;
+}
+
+.copy-btn.copied {
+  border-color: #4ade80;
+  color: #16a34a;
+  background: #f0fdf4;
+}
+
+.copy-btn .material-icons-outlined {
+  font-size: 1.1rem;
+}
+
+/* 텍스트 선택 허용 개선 */
+.selectable-text-area {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+.selectable-text-area * {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+/* 기존 개별 클래스 유지 */
+.selectable-text {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+/* 제목 등 보호가 필요한 요소 제외 */
+.selectable-text-area h1,
+.selectable-text-area h2,
+.selectable-text-area h3,
+.selectable-text-area .card-title,
+.selectable-text-area .subsection-title,
+.selectable-text-area .q-badge,
+.selectable-text-area .copy-btn {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+/* 복사 토스트 */
+.copy-toast {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(33, 37, 41, 0.9);
+  color: white;
+  padding: 12px 24px;
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  z-index: 2000;
+  box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+}
+
+.copy-toast .material-icons {
+  color: #4ade80;
+}
+
+.toast-enter-active,
+.toast-leave-active {
+  transition: all 0.3s ease;
+}
+
+.toast-enter-from,
+.toast-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 20px);
 }
 
 /* 종합 피드백 탭 */
