@@ -42,6 +42,12 @@ const handleLogout = () => {
 
 // 활성 메뉴
 const isActive = (path) => {
+  // 1. 피드백 관련 경로 예외 처리
+  if (route.path.includes('feedback')) {
+    return path === '/feedback'
+  }
+  
+  // 2. 일반 경로 처리
   if (path === '/') return route.path === '/'
   return route.path.startsWith(path)
 }

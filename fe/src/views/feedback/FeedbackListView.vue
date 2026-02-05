@@ -47,7 +47,9 @@ const loadFilteredHistory = async () => {
             feedbackHistory.value = data.content?.map(item => ({
                 id: item.practiceId,
                 type: 'PRACTICE',
-                title: `${item.typeName || ''} ${item.topic || '토픽 정보 없음'}`.trim(),
+                title: (item.typeName === 'INTRO' || item.typeName === 'INTRODUCTION') 
+                    ? '자기소개 연습' 
+                    : `${item.typeName || ''} ${item.topic || '토픽 정보 없음'}`.trim(),
                 date: formatDate(item.startedAt),
                 score: null,
                 grade: null
