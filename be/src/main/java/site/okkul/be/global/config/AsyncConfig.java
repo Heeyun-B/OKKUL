@@ -22,6 +22,8 @@ public class AsyncConfig implements AsyncConfigurer {
 		return (ex, method, params) -> {
 			log.error("Async Error in method: {}, params: {}", method.getName(), params);
 
+			log.error("error", ex);
+
 			// 여기서 알람 발송!
 			if (ex instanceof SystemException systemException) {
 				log.error("{}\n{}", systemException.getTitle(), systemException.getMessage());
