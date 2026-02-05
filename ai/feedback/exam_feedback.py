@@ -37,16 +37,16 @@ class QuestionAnalysisRequest(BaseModel):
 
 class QuestionScoreResponse(BaseModel):
     question_order: int
-    grammarScore: int
-    vocabScore: int
-    logicScore: int
-    fluencyScore: int
-    relevanceScore: int
-    improvedAnswer: str
-    logicFeedback: str
-    fluencyFeedback: str
-    relevanceFeedback: str
-    sentenceFeedbacks: List[SentenceFeedback]
+    grammar_score: int
+    vocab_score: int
+    logic_score: int
+    fluency_score: int
+    relevance_score: int
+    improved_answer: str
+    logic_feedback: str
+    fluency_feedback: str
+    relevance_feedback: str
+    sentence_feedbacks: List[SentenceFeedback]
     
 # --- 에이전트 함수 ---
 
@@ -96,11 +96,11 @@ async def analyze_integrated_score_gemini(request: QuestionAnalysisRequest, corr
     점수는 적당히 후하게 주며, 100점을 만점으로, 객관적이고 냉정하게 OPIc 등급 기준으로 평가하세요.
 
     [평가 항목]
-    1. Grammar (grammarScore): 문법의 정확성, 시제 일치, 문장 구조의 복잡성
-    2. Vocab (vocabScore): 어휘의 다양성, 적절한 이디엄 및 표현 사용
-    3. Logic (logicScore): 답변의 논리적 흐름, 서론-본론-결론 구조, 근거 제시
-    4. Fluency (fluencyScore): 발화의 유창성, 다양한 어휘 사용, 자연스러운 필러를 사용했는지 등
-    5. Relevance (relevanceScore): 질문 의도에 대한 적합성, 동문서답 여부
+    1. Grammar (grammar_score): 문법의 정확성, 시제 일치, 문장 구조의 복잡성
+    2. Vocab (vocab_score): 어휘의 다양성, 적절한 이디엄 및 표현 사용
+    3. Logic (logic_score): 답변의 논리적 흐름, 서론-본론-결론 구조, 근거 제시
+    4. Fluency (fluency_score): 발화의 유창성, 다양한 어휘 사용, 자연스러운 필러를 사용했는지 등
+    5. Relevance (relevance_score): 질문 의도에 대한 적합성, 동문서답 여부
 
     [입력 데이터]
     - 질문: {request.original_question}
@@ -109,8 +109,8 @@ async def analyze_integrated_score_gemini(request: QuestionAnalysisRequest, corr
     - 1차 교정 텍스트: {corrected_text}
 
     [작성 규칙]
-    - improvedAnswer: 1차 교정 텍스트를 반드시 똑같이 사용하되, 접속사, 필러 등으로 흐름이 자연스러운 완벽한 AL 답안으로 작성하세요.
-    - logicFeedback, fluencyFeedback, relevanceFeedback: 원본 답변을 기준으로 한국어로 상세 조언을 작성하세요.
+    - improved_answer: 1차 교정 텍스트를 반드시 똑같이 사용하되, 접속사, 필러 등으로 흐름이 자연스러운 완벽한 AL 답안으로 작성하세요.
+    - logic_feedback, fluency_feedback, relevance_feedback: 원본 답변을 기준으로 한국어로 상세 조언을 작성하세요.
     """
 
     payload = {
@@ -120,17 +120,17 @@ async def analyze_integrated_score_gemini(request: QuestionAnalysisRequest, corr
             "response_schema": {
                 "type": "object",
                 "properties": {
-                    "grammarScore": {"type": "integer"},
-                    "vocabScore": {"type": "integer"},
-                    "logicScore": {"type": "integer"},
-                    "fluencyScore": {"type": "integer"},
-                    "relevanceScore": {"type": "integer"},
-                    "improvedAnswer": {"type": "string"},
-                    "logicFeedback": {"type": "string"},
-                    "fluencyFeedback": {"type": "string"},
-                    "relevanceFeedback": {"type": "string"}
+                    "grammar_score": {"type": "integer"},
+                    "vocab_score": {"type": "integer"},
+                    "logic_score": {"type": "integer"},
+                    "fluency_score": {"type": "integer"},
+                    "relevance_score": {"type": "integer"},
+                    "improved_answer": {"type": "string"},
+                    "logic_feedback": {"type": "string"},
+                    "fluency_feedback": {"type": "string"},
+                    "relevance_feedback": {"type": "string"}
                 },
-                "required": ["grammarScore", "vocabScore", "logicScore", "fluencyScore", "relevanceScore", "improvedAnswer", "logicFeedback", "fluencyFeedback", "relevanceFeedback"]
+                "required": ["grammar_score", "vocab_score", "logic_score", "fluency_score", "relevance_score", "improved_answer", "logic_feedback", "fluency_feedback", "relevance_feedback"]
             }
         }
     }
@@ -160,7 +160,7 @@ async def analyze_exam_integrated(request: QuestionAnalysisRequest):
         # 3. 결과 조립
         return QuestionScoreResponse(
             question_order=request.question_order,
-            sentenceFeedbacks=[SentenceFeedback(**s) for s in sentence_feedbacks_raw],
+            sentence_feedbacks=[SentenceFeedback(**s) for s in sentence_feedbacks_raw],
             **overall_result
         )
     except Exception as e:
