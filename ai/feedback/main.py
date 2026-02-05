@@ -248,8 +248,8 @@ async def websocket_endpoint(websocket: WebSocket):
     is_speaking = False
     
     # VAD 파라미터
-    SILENCE_THRESHOLD = 0.05
-    SILENCE_DURATION = 1.0
+    SILENCE_THRESHOLD = 0.3
+    SILENCE_DURATION = 1.08
     MIN_AUDIO_LENGTH = 16000 * 2 * 0.5 
 
     try:
