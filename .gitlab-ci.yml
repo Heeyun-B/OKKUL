@@ -64,7 +64,7 @@ build-fe:
       else
         BUILD_MODE="$CI_COMMIT_BRANCH" # develop, cicd 브랜치는 이름 그대로 모드로 사용
       fi
-      echo "빌드 모드 결정: $BUILD_MODE"ㄴ
+      echo "빌드 모드 결정: $BUILD_MODE"
       docker build --build-arg PROFILE=$BUILD_MODE -t frontend:$CI_COMMIT_REF_SLUG .
 
 # [AI 빌드] - Python Docker 환경
