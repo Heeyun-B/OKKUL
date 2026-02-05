@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { examApi, historyApi } from '@/api';
+import okkulSvg from '@/assets/images/okkul.svg';
 
 const router = useRouter();
 const route = useRoute();
@@ -225,8 +226,18 @@ onBeforeUnmount(() => {
   <div class="exam-result-page">
     <!-- 로딩 -->
     <div v-if="isLoading" class="loading-screen">
-      <div class="spinner"></div>
-      <p>결과를 불러오는 중...</p>
+      <div class="loader-container">
+        <div class="okkul-loading-wrapper">
+          <img :src="okkulSvg" alt="오꿀쌤 로딩" class="loading-okkul" />
+          <div class="glow-ring"></div>
+        </div>
+        <div class="loading-text-group">
+          <p class="loading-title">결과를 불러오는 중...</p>
+          <div class="loading-dots">
+            <span></span><span></span><span></span>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- 결과 화면 -->
@@ -402,30 +413,90 @@ onBeforeUnmount(() => {
 /* 로딩 */
 .loading-screen {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   min-height: 80vh;
-  gap: 24px;
+  background: #FDFBF5;
 }
 
-.spinner {
-  width: 56px;
-  height: 56px;
-  border: 4px solid var(--bg-tertiary);
-  border-top-color: var(--primary-color);
+.loader-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 40px;
+}
+
+.okkul-loading-wrapper {
+  position: relative;
+  width: 120px;
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.loading-okkul {
+  width: 80px;
+  height: 80px;
+  z-index: 2;
+  animation: okkulFloat 2s ease-in-out infinite;
+}
+
+.glow-ring {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  border: 3px solid transparent;
+  border-top-color: #FFD700;
+  border-bottom-color: #FFD700;
   border-radius: 50%;
-  animation: spin 1s linear infinite;
+  animation: spinRing 2s linear infinite;
+  z-index: 1;
+  box-shadow: 0 0 20px rgba(255, 215, 0, 0.2);
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
+.loading-text-group {
+  text-align: center;
 }
 
-.loading-screen p {
-  font-size: 1.125rem;
-  color: var(--text-secondary);
-  font-weight: 600;
+.loading-title {
+  font-size: 1.25rem;
+  color: var(--text-primary);
+  font-weight: 800;
+  margin-bottom: 12px;
+  letter-spacing: -0.01em;
+}
+
+.loading-dots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.loading-dots span {
+  width: 8px;
+  height: 8px;
+  background: #FFD700;
+  border-radius: 50%;
+  animation: bounceDot 1.4s infinite ease-in-out both;
+}
+
+.loading-dots span:nth-child(1) { animation-delay: -0.32s; }
+.loading-dots span:nth-child(2) { animation-delay: -0.16s; }
+
+@keyframes spinRing {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes okkulFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+@keyframes bounceDot {
+  0%, 80%, 100% { transform: scale(0); }
+  40% { transform: scale(1.0); }
 }
 
 /* 결과 컨테이너 */
