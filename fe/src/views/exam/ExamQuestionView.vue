@@ -282,7 +282,8 @@ const startRecording = async () => {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     
     // 1. WebSocket 연결
-    whisperSocket.value = new WebSocket("ws://localhost:8000/ws/transcribe");
+    const wsUrl = "wss://ai.dev.okkul.site/ws/transcribe";
+    whisperSocket.value = new WebSocket(wsUrl);
     whisperSocket.value.onopen = () => console.log("[WS] Exam: Connected");
     whisperSocket.value.onmessage = (event) => {
       try {
