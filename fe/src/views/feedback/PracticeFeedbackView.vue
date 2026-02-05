@@ -409,7 +409,7 @@ const handleCopy = async (text, id) => {
 .practice-feedback-page {
   min-height: 100vh;
   background: #FDFBF5; /* Soft beige background */
-  padding: 48px 24px;
+  padding: 40px 100px; /* Consolidated padding to accommodate arrows at -80px */
 }
 
 .feedback-container {
@@ -604,39 +604,51 @@ const handleCopy = async (text, id) => {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 24px;
+  width: 100%;
 }
 
 .side-nav-btn {
   position: absolute;
-  top: 40%;
+  top: 50%;
   transform: translateY(-50%);
   width: 56px;
   height: 56px;
   border-radius: 50%;
   border: none;
   background: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 8px 16px rgba(0,0,0,0.1);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.12);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  z-index: 10;
-  transition: all 0.3s;
+  z-index: 100;
+  transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
 .side-nav-btn:hover {
   background: white;
-  transform: translateY(-50%) scale(1.1);
-  box-shadow: 0 12px 24px rgba(0,0,0,0.15);
+  transform: translateY(-50%) scale(1.15);
+  box-shadow: 0 12px 28px rgba(0,0,0,0.18);
 }
 
 .side-nav-btn.prev {
-  left: -28px; /* Reduced from -72px to avoid clipping */
+  left: -80px;
 }
 
 .side-nav-btn.next {
-  right: -28px; /* Reduced from -72px to avoid clipping */
+  right: -80px;
+}
+
+/* Responsiveness for arrows */
+@media (max-width: 1400px) {
+  .side-nav-btn.prev { left: -60px; }
+  .side-nav-btn.next { right: -60px; }
+}
+
+@media (max-width: 1300px) {
+  .side-nav-btn.prev { left: -40px; }
+  .side-nav-btn.next { right: -40px; }
+  .attempt-content-wrapper { padding: 0 20px; }
 }
 
 .side-nav-btn .material-icons {
@@ -646,11 +658,19 @@ const handleCopy = async (text, id) => {
 
 .feedback-main-content {
   width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.enhanced-section {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
 }
 
 /* 오꿀쌤 피드백 컨테이너 (100% 너비 레이아웃) */
 .okkul-feedback-container.full-width-layout {
-  display: block;
   width: 100%;
   margin-bottom: 24px;
 }
@@ -683,6 +703,9 @@ const handleCopy = async (text, id) => {
   width: 100%;
   box-shadow: var(--shadow-sm);
   position: relative;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
 }
 
 /* 말풍선 꼬리 (상단으로 변경) */
@@ -707,21 +730,31 @@ const handleCopy = async (text, id) => {
   margin: 0;
   white-space: pre-wrap;
   font-weight: 500;
+  flex: 1;
 }
 
 /* 카드공통 */
 .section-card {
-  background: #FFF9EB; /* Soft cream color */
+  background: #FFF9EB;
   border-radius: 20px;
   padding: 32px;
   box-shadow: var(--shadow-sm);
   border: 2px solid #F5EAD8;
   margin-bottom: 24px;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
 }
 
 /* 원본 답변 카드 (100% 너비 유지) */
 .original-card-full {
+  width: 100% !important;
+  box-sizing: border-box;
+}
+
+.overall-section {
   width: 100%;
+  margin-top: 48px;
 }
 
 .subsection-title {
@@ -846,7 +879,8 @@ const handleCopy = async (text, id) => {
   border-radius: 12px;
   line-height: 1.8;
   font-size: 1.15rem;
-  background: #FFFFFF; /* White for content readability on cream card */
+  background: #FFFFFF;
+  flex: 1;
 }
 
 .enhanced-script {
