@@ -319,7 +319,10 @@ const startRecording = async () => {
     playCount.value = 2; // 재생 기회 소진 (버튼 비활성화)
     
     // 1. WebSocket 연결
-    const wsUrl = "wss://ai.dev.okkul.site/ws/transcribe";
+    const wsUrl = import.meta.env.VITE_WHISPER_WS_URL;
+    if (!wsUrl) {
+      console.error("VITE_WHISPER_WS_URL is missing!");
+    }
     whisperSocket.value = new WebSocket(wsUrl);
     whisperSocket.value.onopen = () => console.log("[WS] Exam: Connected");
     whisperSocket.value.onmessage = (event) => {
