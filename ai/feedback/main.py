@@ -7,8 +7,10 @@ import numpy as np
 import io
 import wave
 from typing import List
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
@@ -25,6 +27,26 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    """
+    422 에러 발생 시 상세 로그를 출력하는 핸들러
+    """
+    body = await request.body()
+    try:
+        body_json = json.loads(body)
+        print(f"❌ [422 Error] Details: {exc.errors()}")
+        print(f"❌ [422 Error] Body Key Check: {list(body_json.keys()) if isinstance(body_json, dict) else 'Not a dict'}")
+        # 주의: 전체 Body를 찍으면 로그가 너무 길어질 수 있으므로, 필요시 주석 해제하여 사용
+        print(f"❌ [422 Error] Full Body: {body_json}")
+    except Exception:
+        print(f"❌ [422 Error] Body Raw: {body.decode('utf-8')}")
+        
+    return JSONResponse(
+        status_code=422,
+        content={"detail": exc.errors(), "body": str(body)},
+    )
 
 GMS_KEY = os.environ.get("GMS_KEY")
 GEMINI_URL = "https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent"
