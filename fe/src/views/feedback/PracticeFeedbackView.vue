@@ -247,16 +247,17 @@ const selectCorrection = (index) => {
                     <span class="okkul-name">오꿀쌤의 교정 스크립트</span>
                   </div>
                   <div class="speech-bubble-full">
-                    <p class="section-description">노란색 표시는 개선된 부분입니다. 단어를 클릭하면 상세 설명을 볼 수 있습니다.</p>
+                    <p class="section-description"></p>
                     <div class="script-box enhanced-script">
-                      <span 
-                        v-for="(word, idx) in highlightedWords" 
-                        :key="idx"
-                        :class="{ 'highlighted-word': word.highlighted }"
-                        class="script-word"
-                      >
-                        {{ word.text }}
-                      </span>
+                      <template v-for="(word, idx) in highlightedWords" :key="idx">
+                        <span 
+                          :class="{ 'highlighted-word': word.highlighted }"
+                          class="script-word"
+                        >
+                          {{ word.text }}
+                        </span>
+                        {{ ' ' }}
+                      </template>
                     </div>
                   </div>
                 </div>
@@ -587,11 +588,11 @@ const selectCorrection = (index) => {
 }
 
 .side-nav-btn.prev {
-  left: -72px; /* Pull further out to avoid overlap */
+  left: -28px; /* Reduced from -72px to avoid clipping */
 }
 
 .side-nav-btn.next {
-  right: -72px; /* Pull further out to avoid overlap */
+  right: -28px; /* Reduced from -72px to avoid clipping */
 }
 
 .side-nav-btn .material-icons {

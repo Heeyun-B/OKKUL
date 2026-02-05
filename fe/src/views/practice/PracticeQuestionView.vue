@@ -16,6 +16,54 @@ const userId = computed(() => authStore.user?.id);
 const practiceIdRef = ref(null); // API로부터 받은 현재 연습 세션 ID
 let pollInterval = null; // 피드백 폴링을 위한 인터벌 ID
 
+// Hybrid STT States
+const whisperTranscript = ref(""); // Whisper 확정 텍스트
+const tempTranscript = ref("");    // Web Speech Final (Whisper 보정 대기 중)
+const interimTranscript = ref(""); // Web Speech Interim (현재 말하는 중)
+const whisperSocket = ref(null);
+let audioContext = null;
+let audioProcessor = null;
+let audioSource = null;
+
+// 다운샘플링 유틸리티 (AudioContext sampleRate -> 16000Hz)
+const downsampleBuffer = (buffer, sampleRate, outSampleRate) => {
+  if (outSampleRate >= sampleRate) {
+    return buffer;
+  }
+  const sampleRateRatio = sampleRate / outSampleRate;
+  const newLength = Math.round(buffer.length / sampleRateRatio);
+  const result = new Float32Array(newLength);
+  let offsetResult = 0;
+  let offsetBuffer = 0;
+  while (offsetResult < result.length) {
+    const nextOffsetBuffer = Math.round((offsetResult + 1) * sampleRateRatio);
+    let accum = 0, count = 0;
+    for (let i = offsetBuffer; i < nextOffsetBuffer && i < buffer.length; i++) {
+      accum += buffer[i];
+      count++;
+    }
+    result[offsetResult] = accum / count;
+    offsetResult++;
+    offsetBuffer = nextOffsetBuffer;
+  }
+  return result;
+};
+
+// Update Display Helper
+const updateSttDisplay = () => {
+  // 공백 처리 등을 섬세하게 조정
+  const part1 = whisperTranscript.value.trim();
+  const part2 = tempTranscript.value.trim();
+  const part3 = interimTranscript.value.trim();
+  
+  let combined = part1;
+  if (part2) combined += (combined ? " " : "") + part2;
+  if (part3) combined += (combined ? " " : "") + part3;
+  
+  sttResult.value = combined;
+  finalTranscriptAccumulated.value = (part1 + " " + part2).trim() + " ";
+};
+
 // ============================================
 // Props 정의 (부모 컴포넌트에서 받을 데이터)
 // ============================================
@@ -167,6 +215,8 @@ const koreanScript = ref("");
 const maxChars = 1000;
 const sttResult = ref("");
 const finalTranscriptAccumulated = ref("");
+// const pendingWhisper = ref(""); // Removed Hybrid Choice
+// const snapshotWebSpeechLen = ref(0); // Removed Hybrid Choice
 const isRecording = ref(false);
 const recordingTime = ref(0);
 let recognition = null;
@@ -194,7 +244,11 @@ watch(
   (newAnswer) => {
     if (newAnswer) {
       koreanScript.value = newAnswer.korean_script || "";
-      sttResult.value = newAnswer.english_script || "";
+      // sttResult.value = newAnswer.english_script || "";
+      whisperTranscript.value = newAnswer.english_script || "";
+      tempTranscript.value = "";
+      interimTranscript.value = "";
+      updateSttDisplay();
     }
   },
   { immediate: true },
@@ -213,21 +267,22 @@ const initRecognition = () => {
   recognition.lang = "en-US";
 
   recognition.onresult = (event) => {
-    let interimTranscript = "";
-    let newFinalTranscript = "";
+    let currentInterim = "";
+    let newFinal = "";
 
     for (let i = event.resultIndex; i < event.results.length; ++i) {
       if (event.results[i].isFinal) {
-        // 새로 확정된 문장을 누적 변수에 추가
-        finalTranscriptAccumulated.value +=
-          event.results[i][0].transcript + " ";
+        newFinal += event.results[i][0].transcript + " ";
       } else {
-        // 아직 인식 중인 문장
-        interimTranscript += event.results[i][0].transcript;
+        currentInterim += event.results[i][0].transcript;
       }
     }
-    // 최종 표시용 변수 = (이전까지 확정된 것들) + (방금 확정된 것들) + (현재 말하고 있는 중인 것)
-    sttResult.value = finalTranscriptAccumulated.value + interimTranscript;
+    
+    // Web Speech Final 결과를 임시 버퍼에 추가 (Whisper가 오면 대체됨)
+    tempTranscript.value += newFinal;
+    interimTranscript.value = currentInterim;
+    
+    updateSttDisplay();
   };
   recognition.onerror = () => {
     isRecording.value = false;
@@ -237,12 +292,89 @@ const initRecognition = () => {
   };
 };
 
-// 오디오 녹음 초기화
+// 오디오 녹음 초기화 (MediaRecorder + WebSocket)
 const initAudioRecording = async () => {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 
-    // 브라우저 호환성을 고려하되, 전송 시 mp3로 취급하기 위해 최적의 타입 선택
+    // 1. WebSocket 연결 (Whisper Server)
+    // AI 서버 주소 (환경 변수 사용)
+    const wsUrl = import.meta.env.VITE_WHISPER_WS_URL;
+    if (!wsUrl) {
+      console.error("VITE_WHISPER_WS_URL is not defined in environment variables.");
+      alert("AI 서버 설정이 올바르지 않습니다.");
+      return;
+    }
+    whisperSocket.value = new WebSocket(wsUrl);
+    whisperSocket.value.onopen = () => {
+      console.log("[WS] Whisper Server connected");
+    };
+    whisperSocket.value.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === 'full' && data.text) {
+          console.log("[WS] Whisper Result:", data.text);
+          
+          // Auto-Replace Logic:
+          // 1. Whisper 결과가 도착하면 즉시 확정 텍스트에 추가
+          whisperTranscript.value += data.text + " ";
+          
+          // 2. 현재 쌓여있는 Web Speech 임시 버퍼(tempString)를 비움
+          //    (Whisper가 해당 구간을 대체했다고 가정)
+          //    주의: 사용자가 말을 계속 하고 있다면 tempTranscript에 다음 문장이 일부 들어있을 수 있음.
+          //    하지만 VAD(Silence) 기반 트리거이므로, 문장이 끝난 시점일 가능성이 높음.
+          //    더 정교하게 하려면 snapshotLen을 쓰지만, 자동 모드에서는 즉시 비우는게 자연스러움.
+          tempTranscript.value = ""; 
+          
+          updateSttDisplay();
+        }
+      } catch (e) {
+        console.error("[WS] Message Parse Error", e);
+      }
+    };
+    
+    // 상세 로그를 위한 onclose 추가
+    whisperSocket.value.onclose = (event) => {
+      console.log(`[WS] Closed: Code=${event.code}, Reason=${event.reason}, Clean=${event.wasClean}`);
+      if (event.code === 1006) {
+        console.error("[WS] 1006 Error: 비정상 종료. 서버 접근 불가, 방화벽 차단, 또는 SSL 인증서 문제일 가능성이 높습니다.");
+      }
+    };
+
+    whisperSocket.value.onerror = (e) => {
+      console.error("[WS] Error Event:", e);
+      // 에러 이벤트 객체 자체에는 세부 정보가 거의 없음. onclose 로그를 확인해야 함.
+    };
+
+    // 2. AudioContext로 Raw PCM 추출 및 전송
+    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    audioSource = audioContext.createMediaStreamSource(stream);
+    
+    // AudioWorklet 추가
+    try {
+      await audioContext.audioWorklet.addModule('/audio-processor.js');
+      const audioWorkletNode = new AudioWorkletNode(audioContext, 'audio-processor');
+      
+      audioWorkletNode.port.onmessage = (event) => {
+        if (whisperSocket.value && whisperSocket.value.readyState === WebSocket.OPEN) {
+          const inputData = event.data;
+          // Downsample to 16kHz using existing helper
+          const downsampled = downsampleBuffer(inputData, audioContext.sampleRate, 16000);
+          whisperSocket.value.send(downsampled);
+        }
+      };
+
+      audioSource.connect(audioWorkletNode);
+      audioWorkletNode.connect(audioContext.destination); // 파이프라인 유지용
+      
+      // Cleanup을 위해 레퍼런스 저장 (기존 audioProcessor 변수 재활용 또는 새로운 변수 사용)
+      audioProcessor = audioWorkletNode; 
+    } catch (err) {
+      console.error("AudioWorklet 로드 실패:", err);
+      // Fallback or Alert
+    }
+
+    // 3. MediaRecorder (파일 저장용)
     const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
       ? "audio/webm;codecs=opus"
       : "audio/webm";
@@ -257,19 +389,27 @@ const initAudioRecording = async () => {
     };
 
     audioRecorder.onstop = async () => {
-      // 녹음 중지 시 Blob 생성 및 저장
       const blob = new Blob(audioChunks, { type: mimeType });
       recordedBlob.value = blob;
-
-      // 지속 시간 측정
       const duration = await getDuration(blob);
       recordedDuration.value = Math.round(duration);
-
-      console.log("녹음 완료:", {
-        size: blob.size,
-        duration: recordedDuration.value,
-        type: blob.type,
-      });
+      console.log("녹음 완료:", { size: blob.size, duration: recordedDuration.value, type: blob.type });
+      
+      // Cleanup WebSocket & AudioContext
+      if (whisperSocket.value) {
+          whisperSocket.value.close();
+          whisperSocket.value = null;
+      }
+      if (audioProcessor) {
+        audioProcessor.disconnect();
+        audioSource.disconnect();
+        audioProcessor = null;
+        audioSource = null;
+      }
+      if (audioContext) {
+        audioContext.close();
+        audioContext = null;
+      }
     };
 
     audioRecorder.start();
@@ -296,7 +436,16 @@ const toggleRecording = async () => {
     recordedDuration.value = 0;
     sttResult.value = "";
     recordingTime.value = 0;
+    recordedBlob.value = null;
+    recordedDuration.value = 0;
+    sttResult.value = "";
+    recordingTime.value = 0;
     finalTranscriptAccumulated.value = "";
+    
+    // STT 관련 변수 초기화 (중요: 이전 기록 삭제)
+    whisperTranscript.value = "";
+    tempTranscript.value = "";
+    interimTranscript.value = "";
 
     try {
       recognition.start();
@@ -377,6 +526,14 @@ const pollForFeedback = (practiceAnswerId) => {
     }
   }, 3000); // 3초마다 폴링
 };
+
+// ============================================
+// Whisper 결과 수락/거절 (Hybrid Choice) - REMOVED for Auto Mode
+// ============================================
+/* 
+const acceptWhisper = () => { ... }
+const rejectWhisper = () => { ... }
+*/
 
 const analyze = async () => {
   if (!currentQuestion.value || !recordedBlob.value) {
@@ -467,6 +624,11 @@ const resetState = () => {
   recordingTime.value = 0;
   finalTranscriptAccumulated.value = "";
   
+  // Custom States 초기화
+  whisperTranscript.value = "";
+  tempTranscript.value = "";
+  interimTranscript.value = "";
+  
   // 피드백 관련 데이터 초기화
   isAnalyzed.value = false;
   isAnalyzing.value = false;
@@ -490,6 +652,15 @@ const resetState = () => {
   if (currentAudio.value) {
     currentAudio.value.pause();
     currentAudio.value = null;
+  }
+  
+  if (whisperSocket.value) {
+    whisperSocket.value.close();
+    whisperSocket.value = null;
+  }
+  if (audioContext) {
+     audioContext.close().catch(()=>{});
+     audioContext = null;
   }
 };
 
@@ -1244,6 +1415,8 @@ textarea:focus {
   border-color: var(--primary-color);
   box-shadow: 0 0 0 4px var(--primary-light);
 }
+
+/* Whisper 제안 스타일 - REMOVED */
 
 textarea::placeholder {
   color: var(--text-tertiary);
