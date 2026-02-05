@@ -27,7 +27,7 @@ app.add_middleware(
 )
 
 GMS_KEY = os.environ.get("GMS_KEY")
-GEMINI_URL = "https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent"
+GEMINI_URL = "https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
 
 # Whisper용 OpenAI 클라이언트
 client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"))
@@ -123,14 +123,14 @@ async def analyze_overall_gemini(question: str, user_answer: str, corrected_text
        - 그 외에 문장 연결 간에 필요한 필러를 문맥상 적절히 사용하세요. (I think that's all I can say about me, That's all I wanted to say, What I'm trying to say, To put detail~ , At the end of the day, Or something, Obviously, Currently, basically, You see, I mean, In fact, what else- , What I really love about is that, The reason why, what am I trying to say, anyway, I gotta tell you, Wow... It's quite a tough question, That's tricky, That is a reason why)
        - 앞 뒤 문장의 맥락이 달라질 땐 By the way 등의 접속사를 적절하게 사용하세요. 
 
-    2. relevance_feedback: [원본 답변]이 질문의 의도에 부합하는지 한국어로 평가하세요. 
+    2. relevance_feedback: [원본 답변]이 질문의 의도에 부합하는지 한국어로 평가하세요. 반드시 원본 답변 기반으로. 
        (교정본이 아닌, 사용자가 처음에 말한 내용이 질문에 맞는지 확인해야 합니다.)
 
-    3. logic_feedback: [원본 답변]의 논리 전개를 한국어로 평가하세요. 
-       - '주제에 대한 답변 + 당시의 감정 + 이유'의 구조가 아니라면, 그렇게 고치는게 좋다고 조언하세요.
-       - 부족하다면 위 구조를 참고하라는 가이드를 포함하세요.
+    3. logic_feedback: [원본 답변]의 논리 전개를 한국어로 평가하세요. 반드시 원본 답변 기반으로.
+       - 오픽에서 높은 등급(IH/AL)을 받으려면 단순 문장 나열이 아닌, Main Point(핵심 문장)를 먼저 제시하고 그에 대한 구체적인 근거, 경험, 묘사, 결론을 덧붙이는 구조화된 논리적 답변이 필수적입니다. 이에 관해 원본 답변이 부족한 부분을 피드백하세요.
+       - 원본 답변이 '주제에 대한 답변, 당시의 감정, 이유'의 구조인지 러프하게 확인하고, 그게 아니라면 그렇게 고치는게 좋다고 조언하세요. 비슷한 구조를 따른다면 칭찬만 해도 좋습니다.
 
-    4. fluency_feedback: [원본 답변]의 발화량과 유창성을 한국어로 평가하세요.
+    4. fluency_feedback: [원본 답변]의 발화량과 유창성을 한국어로 평가하세요. 반드시 원본 답변 기반으로.
        - [한국어 의도]와 비교했을 때 영어 답변에서 빠진 부분이나 왜곡된 내용이 있는지 대조 분석을 포함하세요.
        - 만약 [한국어 의도]가 비어있다면, [원본 답변]의 분량과, 어휘의 지나친 반복 여부만으로 평가하세요.
        - 2문장 이하: 심각한 지적, 4문장 이하: 보강 조언, 5문장 이상: 칭찬.
