@@ -296,7 +296,14 @@ const initAudioRecording = async () => {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 
     // 1. WebSocket 연결 (Whisper Server)
-    whisperSocket.value = new WebSocket("ws://localhost:8000/ws/transcribe");
+    // AI 서버 주소 (환경 변수 사용)
+    const wsUrl = import.meta.env.VITE_WHISPER_WS_URL;
+    if (!wsUrl) {
+      console.error("VITE_WHISPER_WS_URL is not defined in environment variables.");
+      alert("AI 서버 설정이 올바르지 않습니다.");
+      return;
+    }
+    whisperSocket.value = new WebSocket(wsUrl);
     whisperSocket.value.onopen = () => {
       console.log("[WS] Whisper Server connected");
     };
@@ -315,25 +322,47 @@ const initAudioRecording = async () => {
         console.error("[WS] Message Parse Error", e);
       }
     };
-    whisperSocket.value.onerror = (e) => console.error("[WS] Error", e);
+    
+    // 상세 로그를 위한 onclose 추가
+    whisperSocket.value.onclose = (event) => {
+      console.log(`[WS] Closed: Code=${event.code}, Reason=${event.reason}, Clean=${event.wasClean}`);
+      if (event.code === 1006) {
+        console.error("[WS] 1006 Error: 비정상 종료. 서버 접근 불가, 방화벽 차단, 또는 SSL 인증서 문제일 가능성이 높습니다.");
+      }
+    };
+
+    whisperSocket.value.onerror = (e) => {
+      console.error("[WS] Error Event:", e);
+      // 에러 이벤트 객체 자체에는 세부 정보가 거의 없음. onclose 로그를 확인해야 함.
+    };
 
     // 2. AudioContext로 Raw PCM 추출 및 전송
     audioContext = new (window.AudioContext || window.webkitAudioContext)();
     audioSource = audioContext.createMediaStreamSource(stream);
-    // STT용 프로세서
-    audioProcessor = audioContext.createScriptProcessor(4096, 1, 1);
     
-    audioProcessor.onaudioprocess = (e) => {
-      if (whisperSocket.value && whisperSocket.value.readyState === WebSocket.OPEN) {
-        const inputData = e.inputBuffer.getChannelData(0);
-        // Downsample to 16kHz
-        const downsampled = downsampleBuffer(inputData, audioContext.sampleRate, 16000);
-        whisperSocket.value.send(downsampled);
-      }
-    };
+    // AudioWorklet 추가
+    try {
+      await audioContext.audioWorklet.addModule('/audio-processor.js');
+      const audioWorkletNode = new AudioWorkletNode(audioContext, 'audio-processor');
+      
+      audioWorkletNode.port.onmessage = (event) => {
+        if (whisperSocket.value && whisperSocket.value.readyState === WebSocket.OPEN) {
+          const inputData = event.data;
+          // Downsample to 16kHz using existing helper
+          const downsampled = downsampleBuffer(inputData, audioContext.sampleRate, 16000);
+          whisperSocket.value.send(downsampled);
+        }
+      };
 
-    audioSource.connect(audioProcessor);
-    audioProcessor.connect(audioContext.destination); // 듣지는 않지만 파이프라인 유지용
+      audioSource.connect(audioWorkletNode);
+      audioWorkletNode.connect(audioContext.destination); // 파이프라인 유지용
+      
+      // Cleanup을 위해 레퍼런스 저장 (기존 audioProcessor 변수 재활용 또는 새로운 변수 사용)
+      audioProcessor = audioWorkletNode; 
+    } catch (err) {
+      console.error("AudioWorklet 로드 실패:", err);
+      // Fallback or Alert
+    }
 
     // 3. MediaRecorder (파일 저장용)
     const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
