@@ -1,6 +1,6 @@
 # Web Framework
 fastapi>=0.100.0
-uvicorn>=0.22.0
+uvicorn[standard]>=0.22.0
 
 # API Client & Network
 openai>=1.0.0
