@@ -82,16 +82,18 @@ const downsampleBuffer = (buffer, sampleRate, outSampleRate) => {
 };
 
 const updateSttDisplay = () => {
-  const part1 = whisperTranscript.value.trim();
-  const part2 = tempTranscript.value.trim();
-  const part3 = interimTranscript.value.trim();
+  const finalText = whisperTranscript.value.trim();
+  sttResult.value = finalText;
+  finalTranscriptAccumulated.value = finalText ? `${finalText} ` : "";
+};
 
-  let combined = part1;
-  if (part2) combined += (combined ? " " : "") + part2;
-  if (part3) combined += (combined ? " " : "") + part3;
+const normalizeText = (text) => text.replace(/\s+/g, " ").trim().toLowerCase();
 
-  sttResult.value = combined;
-  finalTranscriptAccumulated.value = (part1 + " " + part2).trim() + " ";
+const isDuplicateSuffix = (existingText, incomingText) => {
+  const existing = normalizeText(existingText || "");
+  const incoming = normalizeText(incomingText || "");
+  if (!existing || !incoming) return false;
+  return existing.endsWith(incoming);
 };
 
 const getDynamicTypeId = (type, level) => {
@@ -212,7 +214,6 @@ const koreanScript = ref("");
 const maxChars = 1000;
 const isRecording = ref(false);
 const recordingTime = ref(0);
-let recognition = null;
 let timerInterval = null;
 let audioRecorder = null;
 let audioChunks = [];
@@ -244,31 +245,10 @@ watch(() => props.savedAnswer, (newAnswer) => {
     koreanScript.value = newAnswer.korean_script || "";
     whisperTranscript.value = newAnswer.english_script || "";
     tempTranscript.value = "";
+    interimTranscript.value = "";
     updateSttDisplay();
   }
 }, { immediate: true });
-
-const initRecognition = () => {
-  if (recognition) return;
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) return alert("크롬 브라우저를 사용해 주세요.");
-  recognition = new SpeechRecognition();
-  recognition.continuous = true;
-  recognition.interimResults = true;
-  recognition.lang = "en-US";
-  recognition.onresult = (event) => {
-    let currentInterim = "", newFinal = "";
-    for (let i = event.resultIndex; i < event.results.length; ++i) {
-      if (event.results[i].isFinal) newFinal += event.results[i][0].transcript + " ";
-      else currentInterim += event.results[i][0].transcript;
-    }
-    tempTranscript.value += newFinal;
-    interimTranscript.value = currentInterim;
-    updateSttDisplay();
-  };
-  recognition.onerror = () => { isRecording.value = false; };
-  recognition.onend = () => { if (isRecording.value) recognition.start(); };
-};
 
 const initAudioRecording = async () => {
   try {
@@ -283,6 +263,9 @@ const initAudioRecording = async () => {
         try {
           const data = JSON.parse(event.data);
           if (data.type === 'full' && data.text) {
+            if (isDuplicateSuffix(whisperTranscript.value, data.text)) {
+              return;
+            }
             whisperTranscript.value += data.text + " ";
             tempTranscript.value = "";
             updateSttDisplay();
@@ -328,12 +311,10 @@ const initAudioRecording = async () => {
 
 const toggleRecording = async () => {
   if (isRecording.value) {
-    if (recognition) recognition.stop();
     if (audioRecorder && audioRecorder.state === "recording") audioRecorder.stop();
     clearInterval(timerInterval);
     isRecording.value = false;
   } else {
-    initRecognition();
     await initAudioRecording();
     recordedBlob.value = null;
     recordedDuration.value = 0;
@@ -342,14 +323,11 @@ const toggleRecording = async () => {
     whisperTranscript.value = "";
     tempTranscript.value = "";
     interimTranscript.value = "";
-    try {
-      recognition.start();
-      isRecording.value = true;
-      timerInterval = setInterval(() => {
-        recordingTime.value++;
-        if (recordingTime.value >= 180) toggleRecording();
-      }, 1000);
-    } catch (e) { console.error(e); }
+    isRecording.value = true;
+    timerInterval = setInterval(() => {
+      recordingTime.value++;
+      if (recordingTime.value >= 180) toggleRecording();
+    }, 1000);
   }
 };
 

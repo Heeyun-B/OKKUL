@@ -317,6 +317,31 @@ async def websocket_endpoint(websocket: WebSocket):
     SILENCE_THRESHOLD = 0.05
     SILENCE_DURATION = 1
     MIN_AUDIO_LENGTH = 16000 * 2 * 0.5 
+    START_CONSECUTIVE_FRAMES = int(os.getenv("VAD_START_CONSECUTIVE_FRAMES", "3"))
+    COOLDOWN_SEC = float(os.getenv("VAD_COOLDOWN_SEC", "0.8"))
+
+    async def flush_and_send():
+        nonlocal audio_buffer, is_speaking, silence_start_time, above_threshold_count, last_emit_time
+
+        if len(audio_buffer) <= MIN_AUDIO_LENGTH:
+            audio_buffer = bytearray()
+            is_speaking = False
+            silence_start_time = None
+            above_threshold_count = 0
+            return
+
+        text = await transcribe_audio_async(audio_buffer)
+        if text:
+            clean_text = text.strip()
+            if clean_text:
+                print(f"📝 [STT Result] {clean_text}")
+                await websocket.send_json({"type": "full", "text": clean_text})
+                last_emit_time = time.time()
+
+        audio_buffer = bytearray()
+        is_speaking = False
+        silence_start_time = None
+        above_threshold_count = 0
 
     try:
         while True:
