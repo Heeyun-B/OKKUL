@@ -218,29 +218,25 @@ onBeforeRouteLeave((to, from, next) => {
 @import url("https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700;900&display=swap");
 
 .page-container {
-  height: calc(100vh - var(--header-height, 60px));
-  min-height: 0 !important;
-  padding: 0 !important;
-  max-height: 100vh;
-  overflow: hidden;
+  min-height: calc(100vh - var(--header-height));
   background: var(--bg-color);
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding-bottom: 12vh;
 }
 
 .page-content {
+  flex: 1;
   max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 24px;
   width: 100%;
+  margin: 0 auto;
+  padding: 64px 24px 32px;
 }
 
 /* Animation */
 .fade-in {
   opacity: 0;
-  animation: firstName 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .delay-1 { animation-delay: 0.1s; }
@@ -249,14 +245,13 @@ onBeforeRouteLeave((to, from, next) => {
 .delay-4 { animation-delay: 0.4s; }
 .delay-5 { animation-delay: 0.5s; }
 
-@keyframes firstName {
+@keyframes fadeIn {
   from { opacity: 0; transform: translateY(20px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 .hero-section {
   text-align: center;
-  margin-top: -6vh; 
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -312,7 +307,7 @@ onBeforeRouteLeave((to, from, next) => {
   box-shadow: 0 10px 25px rgba(255, 215, 0, 0.3);
   margin-top: 60px;
   opacity: 0;
-  animation: firstName 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .start-exam-btn:hover {
@@ -342,7 +337,7 @@ onBeforeRouteLeave((to, from, next) => {
   transition: all 0.3s ease;
   box-shadow: 0 4px 6px rgba(0,0,0,0.02);
   opacity: 0;
-  animation: firstName 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+  animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .feature-card:hover {

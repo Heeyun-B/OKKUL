@@ -314,51 +314,9 @@ async def websocket_endpoint(websocket: WebSocket):
     last_emit_time = 0.0
     
     # VAD 파라미터
-    SILENCE_THRESHOLD = float(os.getenv("VAD_SILENCE_THRESHOLD", "0.3"))
-    SILENCE_DURATION = float(os.getenv("VAD_SILENCE_DURATION", "1.08"))
-    MIN_AUDIO_LENGTH = int(16000 * 2 * float(os.getenv("VAD_MIN_AUDIO_SEC", "0.5")))
-    START_CONSECUTIVE_FRAMES = int(os.getenv("VAD_START_CONSECUTIVE_FRAMES", "3"))
-    COOLDOWN_SEC = float(os.getenv("VAD_COOLDOWN_SEC", "0.8"))
-    print(f"🔧 [VAD Config] Threshold={SILENCE_THRESHOLD}, StartFrames={START_CONSECUTIVE_FRAMES}, Cooldown={COOLDOWN_SEC}s")
-    
-    # 환각(Hallucination) 필터 목록 (안전한 키워드만 남김)
-    HALLUCINATION_FILTERS = [
-        "MBC", "Subtitles", "Copyright", "All rights reserved", "MBC News"
-    ]
-
-    async def flush_and_send():
-        nonlocal audio_buffer, is_speaking, silence_start_time, above_threshold_count, last_emit_time
-        if len(audio_buffer) <= MIN_AUDIO_LENGTH:
-            audio_buffer = bytearray()
-            is_speaking = False
-            silence_start_time = None
-            above_threshold_count = 0
-            return
-
-        text = await transcribe_audio_async(audio_buffer)
-        if text:
-            clean_text = text.strip()
-            is_hallucination = False
-
-            if not clean_text or clean_text in [".", ",", "!", "?"]:
-                is_hallucination = True
-
-            for h_word in HALLUCINATION_FILTERS:
-                if clean_text.lower() == h_word.lower() or (len(clean_text) < 15 and h_word.lower() in clean_text.lower()):
-                    is_hallucination = True
-                    break
-
-            if is_hallucination:
-                print(f"⚠️ [Filter] Ignored hallucination: '{text}'")
-            else:
-                print(f"📝 [STT Result] {text}")
-                await websocket.send_json({"type": "full", "text": text})
-                last_emit_time = time.time()
-
-        audio_buffer = bytearray()
-        is_speaking = False
-        silence_start_time = None
-        above_threshold_count = 0
+    SILENCE_THRESHOLD = 0.05
+    SILENCE_DURATION = 1
+    MIN_AUDIO_LENGTH = 16000 * 2 * 0.5 
 
     try:
         while True:
