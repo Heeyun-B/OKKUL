@@ -24,6 +24,7 @@ const whisperSocket = ref(null);
 let audioContext = null;
 let audioProcessor = null;
 let audioSource = null;
+let wsFinalizeResolver = null;
 
 // 다운샘플링 유틸리티 (AudioContext sampleRate -> 16000Hz)
 const downsampleBuffer = (buffer, sampleRate, outSampleRate) => {
@@ -341,6 +342,11 @@ const initAudioRecording = async () => {
           tempTranscript.value = "";
 
           updateSttDisplay();
+
+          if (wsFinalizeResolver) {
+            wsFinalizeResolver();
+            wsFinalizeResolver = null;
+          }
         }
         if (data.type === 'vad_debug') {
           console.debug("[WS][VAD]", data);
@@ -353,6 +359,10 @@ const initAudioRecording = async () => {
     // 상세 로그를 위한 onclose 추가
     whisperSocket.value.onclose = (event) => {
       console.log(`[WS] Closed: Code=${event.code}, Reason=${event.reason}, Clean=${event.wasClean}`);
+      if (wsFinalizeResolver) {
+        wsFinalizeResolver();
+        wsFinalizeResolver = null;
+      }
       if (event.code === 1006) {
         console.error("[WS] 1006 Error: 비정상 종료. 서버 접근 불가, 방화벽 차단, 또는 SSL 인증서 문제일 가능성이 높습니다.");
       }
@@ -414,7 +424,16 @@ const initAudioRecording = async () => {
 
       // Cleanup WebSocket & AudioContext
       if (whisperSocket.value) {
-          whisperSocket.value.close();
+          if (whisperSocket.value.readyState === WebSocket.OPEN) {
+            whisperSocket.value.send(JSON.stringify({ type: "end_of_stream" }));
+            await new Promise((resolve) => {
+              wsFinalizeResolver = resolve;
+              setTimeout(resolve, 2500);
+            });
+          }
+          if (whisperSocket.value.readyState === WebSocket.OPEN || whisperSocket.value.readyState === WebSocket.CONNECTING) {
+            whisperSocket.value.close();
+          }
           whisperSocket.value = null;
       }
       if (audioProcessor) {
