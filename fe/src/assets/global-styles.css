@@ -1,5 +1,5 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;400;500;600;700&family=Outfit:wght@300;400;500;700;900&display=swap');
-@import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css');
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300;400;500;600;700&family=Outfit:wght@300;400;500;700;900&display=swap");
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css");
 
 /* ==========================================================================
    OKKUL DESIGN SYSTEM - "Comfortable Beige with Yellow Point"
@@ -7,22 +7,22 @@
 
 :root {
   /* Gentle Yellow Tones */
-  --honey-50: #FFFDE7;
-  --honey-100: #FFF9C4;
-  --honey-200: #FFF59D;
-  --honey-300: #FFF176;
-  --honey-400: #FFEE58;
-  --honey-500: #FDD835;
-  --honey-600: #FBC02D;
+  --honey-50: #fffde7;
+  --honey-100: #fff9c4;
+  --honey-200: #fff59d;
+  --honey-300: #fff176;
+  --honey-400: #ffee58;
+  --honey-500: #fdd835;
+  --honey-600: #fbc02d;
 
   /* --- Text Colors --- */
-  --text-primary: #3D352E;
-  --text-secondary: #6B5F52;
-  --text-tertiary: #9C8F80;
+  --text-primary: #3d352e;
+  --text-secondary: #6b5f52;
+  --text-tertiary: #9c8f80;
 
   /* Theming Variables */
-  --bg-color: #FDFBF5; /* Soft beige background */
-  --bg-subtle: #FFFDE7; /* Lighter yellow for subtle backgrounds */
+  --bg-color: #fdfbf5; /* Soft beige background */
+  --bg-subtle: #fffde7; /* Lighter yellow for subtle backgrounds */
 
   --text-main: var(--text-primary);
   --text-sub: var(--text-secondary);
@@ -33,15 +33,25 @@
   --primary-hover: var(--honey-600);
   --primary-light: var(--honey-50);
 
-  --primary-gradient: linear-gradient(135deg, var(--honey-300), var(--honey-500));
+  --primary-gradient: linear-gradient(
+    135deg,
+    var(--honey-300),
+    var(--honey-500)
+  );
 
-  --card-bg: #FFFFFF;
-  --card-border: 1px solid #F5EAD8;
+  --card-bg: #ffffff;
+  --card-border: 1px solid #f5ead8;
   --card-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
 
   /* Font Families - Pretendard Updated */
-  --font-heading: 'Pretendard Variable', 'Pretendard', 'Outfit', -apple-system, BlinkMacSystemFont, system-ui, Roboto, 'Helvetica Neue', 'Segoe UI', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', sans-serif;
-  --font-body: 'Pretendard Variable', 'Pretendard', 'DM Sans', -apple-system, BlinkMacSystemFont, system-ui, Roboto, 'Helvetica Neue', 'Segoe UI', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Malgun Gothic', 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', sans-serif;
+  --font-heading: "Pretendard Variable", "Pretendard", "Outfit", -apple-system,
+    BlinkMacSystemFont, system-ui, Roboto, "Helvetica Neue", "Segoe UI",
+    "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "Apple Color Emoji",
+    "Segoe UI Emoji", "Segoe UI Symbol", sans-serif;
+  --font-body: "Pretendard Variable", "Pretendard", "DM Sans", -apple-system,
+    BlinkMacSystemFont, system-ui, Roboto, "Helvetica Neue", "Segoe UI",
+    "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "Apple Color Emoji",
+    "Segoe UI Emoji", "Segoe UI Symbol", sans-serif;
 
   /* Layout */
   --max-width: 1400px;
@@ -58,14 +68,14 @@
 
 /* Dark Mode */
 .dark-mode {
-  --bg-color: #1C1A19;
-  --bg-subtle: #2C2825;
-  --text-main: #FDFBF5;
-  --text-sub: #EFE0C4;
-  --text-muted: #9C8F80;
+  --bg-color: #1c1a19;
+  --bg-subtle: #2c2825;
+  --text-main: #fdfbf5;
+  --text-sub: #efe0c4;
+  --text-muted: #9c8f80;
 
-  --card-bg: #2C2825;
-  --card-border: 1px solid #3D352E;
+  --card-bg: #2c2825;
+  --card-border: 1px solid #3d352e;
   --card-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
 }
 
@@ -96,7 +106,8 @@ body {
   font-size: 16px;
   font-weight: 400;
   overflow-x: hidden;
-  transition: background-color 0.3s var(--ease-smooth), color 0.3s var(--ease-smooth);
+  transition: background-color 0.3s var(--ease-smooth),
+    color 0.3s var(--ease-smooth);
 }
 
 h1,
@@ -153,7 +164,7 @@ a {
 /* Primary Button: Pastel Gradient */
 .btn-primary {
   background: var(--primary-gradient);
-  color: #3E2723;
+  color: #3e2723;
   box-shadow: 0 4px 15px rgba(251, 191, 36, 0.2);
 }
 
@@ -166,19 +177,19 @@ a {
 .btn-secondary {
   background: white;
   color: var(--text-main);
-  border: 1px solid #E5E7EB;
+  border: 1px solid #e5e7eb;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
 }
 
 .dark-mode .btn-secondary {
-  background: #3D352E;
-  border-color: #6B5F52;
+  background: #3d352e;
+  border-color: #6b5f52;
   color: white;
 }
 
 .btn-secondary:hover {
-  background: #FDFBF5;
-  border-color: #EFE0C4;
+  background: #fdfbf5;
+  border-color: #efe0c4;
 }
 
 /* Ghost Button */
@@ -202,7 +213,8 @@ a {
   border-radius: var(--radius-lg);
   box-shadow: var(--card-shadow);
   padding: 40px;
-  transition: transform 0.3s var(--ease-smooth), box-shadow 0.3s var(--ease-smooth), border-color 0.3s;
+  transition: transform 0.3s var(--ease-smooth),
+    box-shadow 0.3s var(--ease-smooth), border-color 0.3s;
 }
 
 .card:hover {
@@ -230,8 +242,8 @@ a {
 .select {
   width: 100%;
   padding: 16px 24px;
-  background: #FDFBF5;
-  border: 1px solid #F5EAD8;
+  background: #fdfbf5;
+  border: 1px solid #f5ead8;
   border-radius: var(--radius-md);
   font-family: var(--font-body);
   font-size: 1rem;
@@ -242,19 +254,19 @@ a {
 .dark-mode .input,
 .dark-mode .textarea,
 .dark-mode .select {
-  background: #3D352E;
-  border-color: #6B5F52;
+  background: #3d352e;
+  border-color: #6b5f52;
 }
 
 .input::placeholder {
-  color: #9CA3AF;
+  color: #9ca3af;
 }
 
 .input:focus,
 .textarea:focus,
 .select:focus {
   outline: none;
-  background: #FFFFFF;
+  background: #ffffff;
   border-color: var(--honey-500);
   box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.1);
 }
@@ -262,7 +274,7 @@ a {
 .dark-mode .input:focus,
 .dark-mode .textarea:focus,
 .dark-mode .select:focus {
-  background: #6B5F52;
+  background: #6b5f52;
 }
 
 /* ==========================================================================
@@ -270,8 +282,7 @@ a {
    ========================================================================== */
 
 .page-container {
-  min-height: 100vh;
-  padding: var(--header-height) 20px 60px;
+  min-height: calc(100vh - var(--header-height));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -379,18 +390,18 @@ a {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #EFE0C4;
+  background: #efe0c4;
   border-radius: 10px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #DBC99A;
+  background: #dbc99a;
 }
 
 .dark-mode ::-webkit-scrollbar-thumb {
-  background: #6B5F52;
+  background: #6b5f52;
 }
 
 .dark-mode ::-webkit-scrollbar-thumb:hover {
-  background: #9C8F80;
+  background: #9c8f80;
 }
