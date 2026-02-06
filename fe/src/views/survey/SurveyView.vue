@@ -180,6 +180,15 @@ const totalSelected = computed(() => {
   );
 });
 
+// Part 4 유효성 검사 (각 카테고리별 최소 조건 + 전체 12개 이상)
+const isPart4Valid = computed(() => {
+  const leisureOk = surveyData.value.leisure.length >= 2;
+  const hobbyOk = surveyData.value.hobby.length >= 1;
+  const exerciseOk = surveyData.value.exercise.length >= 1;
+  const holidayOk = surveyData.value.holiday.length >= 1;
+  return leisureOk && hobbyOk && exerciseOk && holidayOk && totalSelected.value >= 12;
+});
+
 // Part 1: 직군 선택 핸들러
 const handleOccupationChange = (optionId) => {
   // 모든 하위 질문 초기화
@@ -311,18 +320,7 @@ const canGoNext = computed(() => {
   }
 
   if (currentStep.value === 4) {
-    // Part 4 검증
-    const leisureOk = surveyData.value.leisure.length >= 2;
-    const hobbyOk = surveyData.value.hobby.length >= 1;
-    const exerciseOk = surveyData.value.exercise.length >= 1;
-    const holidayOk = surveyData.value.holiday.length >= 1;
-    return (
-      leisureOk &&
-      hobbyOk &&
-      exerciseOk &&
-      holidayOk &&
-      totalSelected.value >= 12
-    );
+    return isPart4Valid.value;
   }
 
   return false;
@@ -895,7 +893,7 @@ onBeforeRouteLeave((to, from, next) => {
               항목을 선택하십시오.
               <span
                 class="selection-count"
-                :class="{ valid: totalSelected >= 12 }"
+                :class="{ valid: isPart4Valid }"
               >
                 <span class="highlight">{{ totalSelected }}개</span> 항목을
                 선택했습니다.
@@ -1010,14 +1008,14 @@ onBeforeRouteLeave((to, from, next) => {
           <div 
             v-if="currentStep === 4" 
             class="floating-selection-badge"
-            :class="{ 'is-valid': totalSelected >= 12 }"
+            :class="{ 'is-valid': isPart4Valid }"
           >
             <div class="badge-content">
               <span class="badge-label">선택 항목</span>
               <span class="badge-count">{{ totalSelected }}</span>
               <span class="badge-target">/ 12</span>
             </div>
-            <div v-if="totalSelected >= 12" class="badge-check">
+            <div v-if="isPart4Valid" class="badge-check">
               <span class="material-icons">check_circle</span>
             </div>
           </div>
