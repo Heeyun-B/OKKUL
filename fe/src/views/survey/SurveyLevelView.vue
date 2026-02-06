@@ -1,6 +1,6 @@
 <script setup>
 import { ref, inject, onBeforeUnmount } from "vue";
-import { useRouter, useRoute } from "vue-router";
+import { useRouter, useRoute, onBeforeRouteLeave } from "vue-router";
 import { useSurveyStore } from "@/stores/survey";
 import { surveysApi } from '@/api'
 
@@ -148,6 +148,7 @@ const goNext = async () => {
     }
 
     // 4. 다음 페이지로 이동
+    isExiting.value = true;
     if (route.query.from === 'exam') {
       // 시험 모드에서 진입한 경우 기기 설정(Setup) 페이지로 이동
       console.log("[SurveyLevelView] 시험 모드 - Setup으로 이동");
@@ -207,13 +208,43 @@ const goNext = async () => {
 };
 
 const showGuide = ref(false);
+const showExitModal = ref(false);
+const isExiting = ref(false);
+
+const handleExit = () => {
+  showExitModal.value = true;
+};
+
+const confirmExit = () => {
+  isExiting.value = true;
+  showExitModal.value = false;
+  
+  const from = route.query.from;
+  if (from === 'exam') {
+    router.push('/exam');
+  } else if (from === 'practice') {
+    router.push({ path: '/practice', query: { ...route.query } });
+  } else {
+    router.push('/');
+  }
+};
+
+// 브라우저 뒤로가기 및 내비게이션 보호
+onBeforeRouteLeave((to, from, next) => {
+  if (isExiting.value) {
+    next();
+  } else {
+    showExitModal.value = true;
+    next(false);
+  }
+});
 </script>
 
 <template>
   <div class="page-container">
     <header class="assessment-header">
       <div class="header-top">
-        <button @click="router.push('/')" class="quit-btn" :disabled="isSubmitting">
+        <button @click="handleExit" class="quit-btn" :disabled="isSubmitting">
           <span class="material-icons">close</span>
           나가기
         </button>
@@ -295,7 +326,7 @@ const showGuide = ref(false);
     </main>
 
     <div class="navigation-controls">
-      <button @click="router.back()" class="nav-btn back-btn" :disabled="isSubmitting">Back</button>
+      <button @click="handleExit" class="nav-btn back-btn" :disabled="isSubmitting">Back</button>
       <button
         @click="goNext"
         class="nav-btn next-btn"
@@ -336,6 +367,22 @@ const showGuide = ref(false);
             </div>
           </div>
           <button @click="showGuide = false" class="modal-close-btn">확인</button>
+        </div>
+      </div>
+    </transition>
+
+    <!-- Exit Confirmation Modal -->
+    <transition name="fade">
+      <div v-if="showExitModal" class="modal-overlay" @click="showExitModal = false">
+        <div class="modal-card exit-modal" @click.stop>
+          <div class="modal-header">
+            <h3>설문 중단</h3>
+            <p class="subtitle">설문 조사를 중단하시겠습니까?<br>지금까지 입력한 정보는 저장되지 않습니다.</p>
+          </div>
+          <div class="modal-footer">
+            <button @click="showExitModal = false" class="modal-btn cancel">계속하기</button>
+            <button @click="confirmExit" class="modal-btn confirm">나가기</button>
+          </div>
         </div>
       </div>
     </transition>
@@ -666,13 +713,15 @@ const showGuide = ref(false);
 }
 
 .modal-card {
-  background: var(--bg-secondary);
+  background: #FFFFFF !important;
   border-radius: 24px;
   max-width: 520px;
   width: 90%;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-  border: var(--border-primary);
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+  border: 1px solid #e2e8f0;
   overflow: hidden;
+  padding-bottom: 32px;
+  z-index: 2000;
 }
 
 .modal-header {
@@ -746,6 +795,46 @@ const showGuide = ref(false);
 
 .modal-close-btn:hover {
   background: var(--primary-hover);
+}
+
+/* Modal Footer & Buttons for Exit Modal */
+.modal-footer {
+  padding: 0 40px 40px;
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+}
+
+.modal-btn {
+  flex: 1;
+  padding: 16px;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: all 0.2s;
+  border: none;
+}
+
+.modal-btn.cancel {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.modal-btn.cancel:hover {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.modal-btn.confirm {
+  background: #fee2e2;
+  color: #ef4444;
+}
+
+.modal-btn.confirm:hover {
+  background: #fecaca;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
 }
 
 /* Animations */

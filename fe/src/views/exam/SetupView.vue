@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onUnmounted, inject, computed } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
 import { examApi } from '@/api';
 import okkulPng from '@/assets/images/okkul.png';
 
@@ -108,6 +108,7 @@ const playRecording = () => {
 
 const handleNext = async () => {
   if (fromMode.value === 'practice') {
+    isExiting.value = true;
     router.push('/practice/question')
   } else {
     await startExam()
@@ -219,6 +220,7 @@ const startExam = async () => {
     console.log('[SetupView] localStorage 저장 완료:', `exam_${createdExamId}`)
     
     // 시험 화면으로 이동
+    isExiting.value = true;
     router.push({
       path: '/exam/question',
       query: { examId: createdExamId }
@@ -242,11 +244,48 @@ onUnmounted(() => {
   audio.pause()
   stopPlaybackAudio()
 })
+
+const showExitModal = ref(false);
+const isExiting = ref(false);
+
+const handleExit = () => {
+  showExitModal.value = true;
+};
+
+const confirmExit = () => {
+  isExiting.value = true;
+  showExitModal.value = false;
+  
+  const from = route.query.from;
+  if (from === 'exam') {
+    router.push('/exam');
+  } else if (from === 'practice') {
+    router.push({ path: '/practice', query: { ...route.query } });
+  } else {
+    router.push('/');
+  }
+};
+
+// 브라우저 뒤로가기 및 내비게이션 보호
+onBeforeRouteLeave((to, from, next) => {
+  if (isExiting.value) {
+    next();
+  } else {
+    showExitModal.value = true;
+    next(false);
+  }
+});
 </script>
 
 <template>
   <div class="page-container">
     <header class="assessment-header">
+      <div class="header-top">
+        <button @click="handleExit" class="quit-btn" :disabled="isLoading">
+          <span class="material-icons">close</span>
+          나가기
+        </button>
+      </div>
       <nav class="step-progress">
         <div class="step" :class="{ completed: currentStep > 1, active: currentStep === 1 }">
           <div class="step-content">
@@ -313,12 +352,28 @@ onUnmounted(() => {
       </div>
 
       <div class="setup-actions">
-        <button @click="router.back()" class="nav-btn back-btn" :disabled="isLoading">Back</button>
+        <button @click="handleExit" class="nav-btn back-btn" :disabled="isLoading">Back</button>
         <button @click="handleNext" class="nav-btn next-btn" :disabled="isLoading">
           {{ isLoading ? '시작 중...' : 'Next' }}
         </button>
       </div>
     </main>
+
+    <!-- Exit Confirmation Modal -->
+    <transition name="fade">
+      <div v-if="showExitModal" class="modal-overlay" @click="showExitModal = false">
+        <div class="modal-card exit-modal" @click.stop>
+          <div class="modal-header">
+            <h3>진행 중단</h3>
+            <p class="subtitle">현재 설정을 중단하시겠습니까?<br>준비된 내용이 저장되지 않을 수 있습니다.</p>
+          </div>
+          <div class="modal-footer">
+            <button @click="showExitModal = false" class="modal-btn cancel">계속하기</button>
+            <button @click="confirmExit" class="modal-btn confirm">나가기</button>
+          </div>
+        </div>
+      </div>
+    </transition>
   </div>
 </template>
 
@@ -399,8 +454,39 @@ onUnmounted(() => {
   max-width: 1200px;
   margin: 0 auto;
   width: 100%;
-  padding-top: 16px;
+  padding: 16px 24px 0;
   flex-shrink: 0;
+}
+
+.header-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.quit-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 20px;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-primary);
+  border-radius: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  color: var(--text-secondary);
+}
+
+.quit-btn:hover:not(:disabled) {
+  background: #fee2e2;
+  color: #ef4444;
+}
+
+.quit-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .title-row {
@@ -657,5 +743,90 @@ onUnmounted(() => {
 
 .stop-rec-btn:hover {
   background: #dc2626;
+}
+
+/* Modal Styles */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  backdrop-filter: blur(4px);
+}
+
+.modal-card {
+  background: #FFFFFF !important;
+  border-radius: 24px;
+  max-width: 520px;
+  width: 90%;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+  z-index: 2000;
+}
+
+.modal-header {
+  padding: 40px 40px 20px;
+  text-align: center;
+}
+
+.modal-header h3 {
+  font-size: 1.5rem;
+  font-weight: 800;
+  margin: 0 0 12px;
+  color: #0f172a;
+}
+
+.modal-header .subtitle {
+  font-size: 1rem;
+  color: #64748b;
+  margin: 0;
+}
+
+.modal-footer {
+  padding: 0 40px 40px;
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+}
+
+.modal-btn {
+  flex: 1;
+  padding: 16px;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: all 0.2s;
+  border: none;
+}
+
+.modal-btn.cancel {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.modal-btn.confirm {
+  background: #fee2e2;
+  color: #ef4444;
+}
+
+.modal-btn.confirm:hover {
+  background: #fecaca;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.3s ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
 }
 </style>
