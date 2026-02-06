@@ -1,4 +1,4 @@
-import os
+﻿import os
 import asyncio
 import json
 import time
@@ -55,10 +55,12 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 GMS_KEY = os.environ.get("GMS_KEY")
 GEMINI_URL = "https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent"
 
-# Whisper용 OpenAI 클라이언트
-client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+# Whisper용 OpenAI 클라이언트 (Deprecated for GMS)
+# client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
-# --- Pydantic 모델 정의 ---
+# GMS Whisper Endpoint
+GMS_WHISPER_URL = "https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions"
+
 
 class AnalysisRequest(BaseModel):
     question_text: str = Field(..., description="오픽 질문 텍스트", example="Tell me about your favorite park.")
@@ -237,7 +239,7 @@ app.include_router(total_router, prefix="/v1")
 
 async def transcribe_audio_async(audio_bytes):
     """
-    비동기 방식으로 OpenAI API를 호출하여 STT를 수행합니다.
+    비동기 방식으로 GMS API를 호출하여 STT를 수행합니다.
     """
     try:
         buffer = io.BytesIO()
@@ -252,16 +254,52 @@ async def transcribe_audio_async(audio_bytes):
         buffer.seek(0)
         start_time = time.time()
         
-        transcript = await client.audio.transcriptions.create(
-            model="whisper-1", 
-            file=buffer,
-            language="en"
-        )
-        print(f"🚀 [Whisper] OpenAI 응답 완료 ({time.time() - start_time:.2f}s)")
-        return transcript.text
+        # --- 기존 OpenAI Library Code (Commented Out) ---
+        # transcript = await client.audio.transcriptions.create(
+        #     model="whisper-1", 
+        #     file=buffer,
+        #     language="en"
+        # )
+        # return transcript.text
+        # ------------------------------------------------
+
+        # --- GMS API Code (httpx) ---
+        headers = {
+            "Authorization": f"Bearer {GMS_KEY}",
+            # "Content-Type"은 httpx가 multipart/form-data로 자동 설정함
+        }
+        
+        files = {
+            "file": ("audio.wav", buffer, "audio/wav")
+        }
+        
+        data = {
+            "model": "whisper-1",
+            "language": "en",
+            "temperature": 0.2,
+            "prompt": "This is an OPIc speaking practice session. User is answering in English about daily topics."
+        }
+
+        async with httpx.AsyncClient() as http_client:
+            response = await http_client.post(
+                GMS_WHISPER_URL, 
+                headers=headers, 
+                files=files, 
+                data=data,
+                timeout=30.0
+            )
+            
+            if response.status_code == 200:
+                res_data = response.json()
+                print(f"🚀 [Whisper] GMS 응답 완료 ({time.time() - start_time:.2f}s)")
+                print(f"🔍 [Debug] GMS Response: {res_data}")
+                return res_data.get("text", "")
+            else:
+                print(f"❌ [Whisper] GMS API Error: {response.status_code} - {response.text}")
+                return None
 
     except Exception as e:
-        print(f"❌ [Whisper] OpenAI API Error: {e}")
+        print(f"❌ [Whisper] Error: {e}")
         return None
 
 @app.websocket("/ws/transcribe")
@@ -272,6 +310,8 @@ async def websocket_endpoint(websocket: WebSocket):
     audio_buffer = bytearray()
     silence_start_time = None
     is_speaking = False
+    above_threshold_count = 0
+    last_emit_time = 0.0
     
     # VAD 파라미터
     SILENCE_THRESHOLD = 0.05
@@ -280,8 +320,23 @@ async def websocket_endpoint(websocket: WebSocket):
 
     try:
         while True:
-            # Non-blocking 수신
-            audio_bytes = await websocket.receive_bytes()
+            event = await websocket.receive()
+            event_type = event.get("type")
+            if event_type == "websocket.disconnect":
+                break
+
+            if event.get("text"):
+                try:
+                    msg = json.loads(event["text"])
+                except Exception:
+                    msg = {"type": event["text"]}
+                if msg.get("type") == "end_of_stream":
+                    await flush_and_send()
+                continue
+
+            audio_bytes = event.get("bytes")
+            if not audio_bytes:
+                continue
             
             # 오디오 처리 (Numpy 변환)
             audio_float32 = np.frombuffer(audio_bytes, dtype=np.float32)
@@ -289,35 +344,29 @@ async def websocket_endpoint(websocket: WebSocket):
             volume = np.max(np.abs(audio_float32)) if len(audio_float32) > 0 else 0
             
             # VAD Logic
+            now = time.time()
+            can_start_new_segment = (now - last_emit_time) >= COOLDOWN_SEC
+
             if volume > SILENCE_THRESHOLD:
-                if not is_speaking:
+                above_threshold_count += 1
+                if not is_speaking and can_start_new_segment and above_threshold_count >= START_CONSECUTIVE_FRAMES:
                     is_speaking = True
-                    print("🎤 [Talk] Speaking started...")
-                silence_start_time = None
-                audio_buffer.extend(audio_int16.tobytes())
+                    print(f"🎤 [Talk] Speaking started... (Vol: {volume:.2f})")
+                if is_speaking:
+                    silence_start_time = None
+                    audio_buffer.extend(audio_int16.tobytes())
             
             else:
+                above_threshold_count = 0
                 if is_speaking:
                     audio_buffer.extend(audio_int16.tobytes())
                     if silence_start_time is None:
-                        silence_start_time = time.time()
+                        silence_start_time = now
                     
-                    elif time.time() - silence_start_time > SILENCE_DURATION:
+                    elif now - silence_start_time > SILENCE_DURATION:
                         # 문장 종료라고 판단 (Silence Duration 초과)
                         print("🛑 [Talk] Sentence ended. Requesting Whisper...")
-                        
-                        if len(audio_buffer) > MIN_AUDIO_LENGTH:
-                            # Whisper 요청 (비동기)
-                            text = await transcribe_audio_async(audio_buffer)
-                            
-                            if text:
-                                print(f"📝 [STT Result] {text}")
-                                await websocket.send_json({"type": "full", "text": text})
-                        
-                        # 버퍼 초기화
-                        audio_buffer = bytearray()
-                        is_speaking = False
-                        silence_start_time = None
+                        await flush_and_send()
 
     except WebSocketDisconnect:
         print("🔌 [WS] Client Disconnected")
