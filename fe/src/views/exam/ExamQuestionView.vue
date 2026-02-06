@@ -24,8 +24,8 @@ const errorMessage = ref(null);
 const initialDifficulty = ref(1); // 초기 난이도 상태 추가
 const isSaving = ref(false); // 저장 중 상태 추가
 const sttResult = ref(""); // STT 결과를 저장할 ref 추가
-let finalTranscriptAccumulated = ref(""); // 최종 확정된 STT 결과를 누적
-let recognition = null; // Web Speech API SpeechRecognition 객체
+const finalTranscript = ref("");
+const partialTranscript = ref("");
 const showConfirmNextModal = ref(false); // 답변 없이 다음으로 넘어갈지 묻는 모달
 const forceNextQuestion = ref(false); // 모달 확인 후 다음 문제로 넘어갈지 결정
 const isNavigatingAwayIntentionally = ref(false); // 의도적인 페이지 이동인지 확인하는 플래그
@@ -46,14 +46,12 @@ const totalExamTime = ref(0); // 전체 시험 경과 시간
 let totalTimer = null; // 전체 타이머
 
 // 포맷팅된 시간 (전체 시험 시간)
-// Hybrid STT States
-const whisperTranscript = ref("");
-const tempTranscript = ref("");
-const interimTranscript = ref("");
 const whisperSocket = ref(null);
 let audioContext = null;
 let audioProcessor = null;
 let audioSource = null;
+let wsFinalizeResolver = null;
+let isAwaitingFinalAfterEos = false;
 
 // 다운샘플링 유틸리티
 const downsampleBuffer = (buffer, sampleRate, outSampleRate) => {
@@ -81,16 +79,16 @@ const downsampleBuffer = (buffer, sampleRate, outSampleRate) => {
 
 // Update Display Helper
 const updateSttDisplay = () => {
-  const part1 = whisperTranscript.value.trim();
-  const part2 = tempTranscript.value.trim();
-  const part3 = interimTranscript.value.trim();
-  
-  let combined = part1;
-  if (part2) combined += (combined ? " " : "") + part2;
-  if (part3) combined += (combined ? " " : "") + part3;
-  
-  sttResult.value = combined;
-  finalTranscriptAccumulated.value = (part1 + " " + part2).trim() + " ";
+  sttResult.value = finalTranscript.value.trim();
+};
+
+const normalizeText = (text) => text.replace(/\s+/g, " ").trim().toLowerCase();
+
+const isDuplicateSuffix = (existingText, incomingText) => {
+  const existing = normalizeText(existingText || "");
+  const incoming = normalizeText(incomingText || "");
+  if (!existing || !incoming) return false;
+  return existing.endsWith(incoming);
 };
 const formattedTotalTime = computed(() => {
   const mins = Math.floor(totalExamTime.value / 60);
@@ -294,12 +292,8 @@ const resetQuestionState = () => {
   canReplay.value = false;
   isSubmitted.value = false;
   sttResult.value = "";
-  finalTranscriptAccumulated.value = "";
-  
-  // Hybrid STT Reset
-  whisperTranscript.value = "";
-  tempTranscript.value = "";
-  interimTranscript.value = "";
+  finalTranscript.value = "";
+  partialTranscript.value = "";
   
   if (replayTimer) clearTimeout(replayTimer);
   
@@ -329,13 +323,30 @@ const startRecording = async () => {
     whisperSocket.value.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        if (data.type === 'full' && data.text) {
-          whisperTranscript.value += data.text + " ";
-          tempTranscript.value = ""; 
+        if ((data.type === 'final' || data.type === 'full') && data.text) {
+          if (isDuplicateSuffix(finalTranscript.value, data.text)) {
+            return;
+          }
+          finalTranscript.value += `${data.text} `;
+          partialTranscript.value = "";
           updateSttDisplay();
+          if (isAwaitingFinalAfterEos && wsFinalizeResolver) {
+            wsFinalizeResolver();
+            wsFinalizeResolver = null;
+            isAwaitingFinalAfterEos = false;
+          }
+          return;
         }
-        if (data.type === 'vad_debug') {
-          console.debug("[WS][VAD]", data);
+
+        if (data.type === 'partial') {
+          partialTranscript.value = data.text || "";
+          return;
+        }
+
+        if (data.type === 'error' && wsFinalizeResolver) {
+          wsFinalizeResolver();
+          wsFinalizeResolver = null;
+          isAwaitingFinalAfterEos = false;
         }
       } catch (e) { console.error(e); }
     };
@@ -358,54 +369,8 @@ const startRecording = async () => {
     mediaRecorder = new MediaRecorder(stream);
     audioChunks = [];
     sttResult.value = "";
-    
-    // States 초기화
-    whisperTranscript.value = "";
-    tempTranscript.value = "";
-    interimTranscript.value = "";
-
-    if (!recognition) {
-      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SpeechRecognition) {
-        alert('STT를 지원하지 않는 브라우저입니다.');
-        return;
-      }
-      recognition = new SpeechRecognition();
-      recognition.continuous = true;
-      recognition.interimResults = true;
-      recognition.lang = 'en-US';
-    }
-
-    recognition.onresult = (event) => {
-      let currentInterim = '';
-      let newFinal = '';
-      for (let i = event.resultIndex; i < event.results.length; ++i) {
-        if (event.results[i].isFinal) {
-          const text = event.results[i][0].transcript;
-          const trimmedText = text.trim();
-          const currentWhisper = whisperTranscript.value.trim();
-          
-          // 중복 방지: Whisper 결과의 끝부분과 일치하면 무시
-          if (currentWhisper.endsWith(trimmedText)) {
-            console.log(`[Stt] Duplicate ignored: "${trimmedText}"`);
-            continue;
-          }
-
-          newFinal += text + ' ';
-        } else {
-          currentInterim += event.results[i][0].transcript;
-        }
-      }
-      tempTranscript.value += newFinal;
-      interimTranscript.value = currentInterim;
-      updateSttDisplay();
-    };
-
-    recognition.onend = () => {
-      if (isRecording.value) {
-        recognition.start();
-      }
-    };
+    finalTranscript.value = "";
+    partialTranscript.value = "";
     
     mediaRecorder.ondataavailable = (event) => {
       audioChunks.push(event.data);
@@ -413,6 +378,28 @@ const startRecording = async () => {
     
     mediaRecorder.onstop = async () => {
       const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+      if (whisperSocket.value?.readyState === WebSocket.OPEN) {
+        await new Promise((resolve) => {
+          let resolved = false;
+          wsFinalizeResolver = () => {
+            if (resolved) return;
+            resolved = true;
+            resolve();
+          };
+          isAwaitingFinalAfterEos = true;
+          whisperSocket.value.send(JSON.stringify({ type: "end_of_stream" }));
+          setTimeout(() => {
+            if (resolved) return;
+            resolved = true;
+            isAwaitingFinalAfterEos = false;
+            resolve();
+          }, 1200);
+        });
+      }
+      if (whisperSocket.value) {
+        whisperSocket.value.close();
+        whisperSocket.value = null;
+      }
       await submitAnswer(audioBlob);
     };
     
@@ -430,7 +417,6 @@ const startRecording = async () => {
     }, 100);
     
     mediaRecorder.start();
-    recognition.start();
     isRecording.value = true;
     recordingTime.value = 0;
     
@@ -456,13 +442,7 @@ const stopRecording = () => {
     clearInterval(recordingTimer);
     clearInterval(volumeMonitor);
     mediaRecorder.stream.getTracks().forEach(track => track.stop());
-    
-    if (recognition) recognition.stop();
-    
-    if (whisperSocket.value) {
-      whisperSocket.value.close();
-      whisperSocket.value = null;
-    }
+
     if (audioProcessor) {
       audioProcessor.disconnect();
       audioSource.disconnect();
@@ -709,11 +689,6 @@ onUnmounted(() => {
   clearInterval(volumeMonitor);
   clearInterval(totalTimer);
   if (replayTimer) clearTimeout(replayTimer);
-
-  if (recognition) {
-    recognition.stop();
-    recognition = null;
-  }
 });
 </script>
 
@@ -806,6 +781,13 @@ onUnmounted(() => {
                      high: i <= volumeLevel && i > 7
                    }">
               </div>
+            </div>
+            <div class="stt-box">
+              <p v-if="finalTranscript" class="stt-final">{{ finalTranscript }}</p>
+              <p v-if="partialTranscript" class="stt-partial">{{ partialTranscript }}</p>
+              <p v-if="!finalTranscript && !partialTranscript" class="stt-placeholder">
+                말하면 partial/final 전사가 실시간으로 표시됩니다.
+              </p>
             </div>
             <div class="recording-controls">
               <button v-if="!isRecording" @click="startRecording" class="record-btn" :disabled="isSubmitted">
@@ -1226,6 +1208,37 @@ onUnmounted(() => {
 .volume-bar.active.low { background: #10b981; }
 .volume-bar.active.mid { background: #fbbf24; }
 .volume-bar.active.high { background: #ef4444; }
+
+.stt-box {
+  margin-bottom: 16px;
+  min-height: 110px;
+  padding: 12px;
+  border: 1px solid var(--border-primary);
+  border-radius: 12px;
+  background: #ffffff;
+  overflow-y: auto;
+}
+
+.stt-final {
+  margin: 0;
+  color: var(--text-primary);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.stt-partial {
+  margin: 8px 0 0;
+  color: var(--text-tertiary);
+  font-style: italic;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.stt-placeholder {
+  margin: 0;
+  color: var(--text-tertiary);
+  font-style: italic;
+}
 
 .recording-controls {
   flex: 1;

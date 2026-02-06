@@ -1,11 +1,10 @@
-﻿import os
+import os
 import asyncio
 import json
 import time
+import base64
 import httpx
 import numpy as np
-import io
-import wave
 from typing import List
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request
 from fastapi.exceptions import RequestValidationError
@@ -13,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
-from openai import AsyncOpenAI
+import websockets
 from prometheus_fastapi_instrumentator import Instrumentator
 
 load_dotenv()
@@ -54,12 +53,10 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 GMS_KEY = os.environ.get("GMS_KEY")
 GEMINI_URL = "https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent"
-
-# Whisper용 OpenAI 클라이언트 (Deprecated for GMS)
-# client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-
-# GMS Whisper Endpoint
-GMS_WHISPER_URL = "https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions"
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+OPENAI_REALTIME_WS_URL = os.getenv("OPENAI_REALTIME_WS_URL", "wss://api.openai.com/v1/realtime")
+OPENAI_REALTIME_MODEL = os.getenv("OPENAI_REALTIME_MODEL", "gpt-4o-transcribe")
+OPENAI_REALTIME_LANGUAGE = os.getenv("OPENAI_REALTIME_LANGUAGE", "en")
 
 
 class AnalysisRequest(BaseModel):
@@ -234,166 +231,128 @@ app.include_router(exam_router, prefix="/v1")
 app.include_router(total_router, prefix="/v1")
 
 # ==========================================
-# Whisper STT & WebSocket Logic
+# OpenAI Realtime Transcription & WebSocket Logic
 # ==========================================
 
-async def transcribe_audio_async(audio_bytes):
-    """
-    비동기 방식으로 GMS API를 호출하여 STT를 수행합니다.
-    """
-    try:
-        buffer = io.BytesIO()
-        buffer.name = "audio.wav"
-        
-        with wave.open(buffer, 'wb') as wf:
-            wf.setnchannels(1)
-            wf.setsampwidth(2) 
-            wf.setframerate(16000)
-            wf.writeframes(audio_bytes)
-        
-        buffer.seek(0)
-        start_time = time.time()
-        
-        # --- 기존 OpenAI Library Code (Commented Out) ---
-        # transcript = await client.audio.transcriptions.create(
-        #     model="whisper-1", 
-        #     file=buffer,
-        #     language="en"
-        # )
-        # return transcript.text
-        # ------------------------------------------------
+def to_pcm16_base64(audio_bytes: bytes) -> str:
+    audio_float32 = np.frombuffer(audio_bytes, dtype=np.float32)
+    if audio_float32.size == 0:
+        return ""
+    audio_float32 = np.clip(audio_float32, -1.0, 1.0)
+    audio_int16 = (audio_float32 * 32767).astype(np.int16)
+    return base64.b64encode(audio_int16.tobytes()).decode("ascii")
 
-        # --- GMS API Code (httpx) ---
-        headers = {
-            "Authorization": f"Bearer {GMS_KEY}",
-            # "Content-Type"은 httpx가 multipart/form-data로 자동 설정함
-        }
-        
-        files = {
-            "file": ("audio.wav", buffer, "audio/wav")
-        }
-        
-        data = {
-            "model": "whisper-1",
-            "language": "en",
-            "temperature": 0.2,
-            "prompt": "This is an OPIc speaking practice session. User is answering in English about daily topics."
-        }
-
-        async with httpx.AsyncClient() as http_client:
-            response = await http_client.post(
-                GMS_WHISPER_URL, 
-                headers=headers, 
-                files=files, 
-                data=data,
-                timeout=30.0
-            )
-            
-            if response.status_code == 200:
-                res_data = response.json()
-                print(f"🚀 [Whisper] GMS 응답 완료 ({time.time() - start_time:.2f}s)")
-                print(f"🔍 [Debug] GMS Response: {res_data}")
-                return res_data.get("text", "")
-            else:
-                print(f"❌ [Whisper] GMS API Error: {response.status_code} - {response.text}")
-                return None
-
-    except Exception as e:
-        print(f"❌ [Whisper] Error: {e}")
-        return None
 
 @app.websocket("/ws/transcribe")
 async def websocket_endpoint(websocket: WebSocket):
+    if not OPENAI_API_KEY:
+        await websocket.close(code=1011, reason="OPENAI_API_KEY is missing")
+        return
+
     await websocket.accept()
-    print(f"🔌 [WS] Client Connected")
-    
-    audio_buffer = bytearray()
-    silence_start_time = None
-    is_speaking = False
-    above_threshold_count = 0
-    last_emit_time = 0.0
-    
-    # VAD 파라미터
-    SILENCE_THRESHOLD = 0.05
-    SILENCE_DURATION = 1
-    MIN_AUDIO_LENGTH = 16000 * 2 * 0.5 
-    START_CONSECUTIVE_FRAMES = int(os.getenv("VAD_START_CONSECUTIVE_FRAMES", "3"))
-    COOLDOWN_SEC = float(os.getenv("VAD_COOLDOWN_SEC", "0.8"))
+    print("[WS] Client Connected (Realtime STT)")
 
-    async def flush_and_send():
-        nonlocal audio_buffer, is_speaking, silence_start_time, above_threshold_count, last_emit_time
-
-        if len(audio_buffer) <= MIN_AUDIO_LENGTH:
-            audio_buffer = bytearray()
-            is_speaking = False
-            silence_start_time = None
-            above_threshold_count = 0
-            return
-
-        text = await transcribe_audio_async(audio_buffer)
-        if text:
-            clean_text = text.strip()
-            if clean_text:
-                print(f"📝 [STT Result] {clean_text}")
-                await websocket.send_json({"type": "full", "text": clean_text})
-                last_emit_time = time.time()
-
-        audio_buffer = bytearray()
-        is_speaking = False
-        silence_start_time = None
-        above_threshold_count = 0
+    realtime_url = f"{OPENAI_REALTIME_WS_URL}?intent=transcription"
+    openai_headers = {
+        "Authorization": f"Bearer {OPENAI_API_KEY}",
+        "OpenAI-Beta": "realtime=v1",
+    }
 
     try:
-        while True:
-            event = await websocket.receive()
-            event_type = event.get("type")
-            if event_type == "websocket.disconnect":
-                break
+        async with websockets.connect(
+            realtime_url,
+            additional_headers=openai_headers,
+            max_size=None,
+            ping_interval=20,
+            ping_timeout=20,
+        ) as openai_ws:
+            await openai_ws.send(json.dumps({
+                "type": "session.update",
+                "session": {
+                    "type": "transcription",
+                    "input_audio_format": "pcm16",
+                    "input_audio_transcription": {
+                        "model": OPENAI_REALTIME_MODEL,
+                        "language": OPENAI_REALTIME_LANGUAGE,
+                    },
+                    "turn_detection": {
+                        "type": "server_vad",
+                    },
+                },
+            }))
 
-            if event.get("text"):
+            async def browser_to_openai():
+                while True:
+                    event = await websocket.receive()
+                    event_type = event.get("type")
+                    if event_type == "websocket.disconnect":
+                        break
+
+                    if event.get("text"):
+                        try:
+                            msg = json.loads(event["text"])
+                        except Exception:
+                            msg = {"type": event["text"]}
+
+                        if msg.get("type") == "end_of_stream":
+                            await openai_ws.send(json.dumps({"type": "input_audio_buffer.commit"}))
+                        continue
+
+                    audio_bytes = event.get("bytes")
+                    if not audio_bytes:
+                        continue
+
+                    encoded_audio = to_pcm16_base64(audio_bytes)
+                    if not encoded_audio:
+                        continue
+
+                    await openai_ws.send(json.dumps({
+                        "type": "input_audio_buffer.append",
+                        "audio": encoded_audio,
+                    }))
+
+            async def openai_to_browser():
+                async for raw_message in openai_ws:
+                    try:
+                        message = json.loads(raw_message)
+                    except Exception:
+                        continue
+
+                    event_type = message.get("type")
+                    if event_type == "conversation.item.input_audio_transcription.delta":
+                        delta = (message.get("delta") or "").strip()
+                        if delta:
+                            await websocket.send_json({"type": "partial", "text": delta})
+                    elif event_type == "conversation.item.input_audio_transcription.completed":
+                        transcript = (message.get("transcript") or "").strip()
+                        if transcript:
+                            print(f"[Realtime STT Final] {transcript}")
+                            await websocket.send_json({"type": "final", "text": transcript})
+                    elif event_type == "conversation.item.input_audio_transcription.failed":
+                        error_detail = message.get("error", {})
+                        await websocket.send_json({
+                            "type": "error",
+                            "message": error_detail.get("message", "transcription failed"),
+                        })
+
+            producer_task = asyncio.create_task(browser_to_openai())
+            consumer_task = asyncio.create_task(openai_to_browser())
+
+            done, pending = await asyncio.wait(
+                {producer_task, consumer_task},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+
+            for task in pending:
+                task.cancel()
+            for task in done:
                 try:
-                    msg = json.loads(event["text"])
+                    await task
                 except Exception:
-                    msg = {"type": event["text"]}
-                if msg.get("type") == "end_of_stream":
-                    await flush_and_send()
-                continue
-
-            audio_bytes = event.get("bytes")
-            if not audio_bytes:
-                continue
-            
-            # 오디오 처리 (Numpy 변환)
-            audio_float32 = np.frombuffer(audio_bytes, dtype=np.float32)
-            audio_int16 = (audio_float32 * 32767).astype(np.int16)
-            volume = np.max(np.abs(audio_float32)) if len(audio_float32) > 0 else 0
-            
-            # VAD Logic
-            now = time.time()
-            can_start_new_segment = (now - last_emit_time) >= COOLDOWN_SEC
-
-            if volume > SILENCE_THRESHOLD:
-                above_threshold_count += 1
-                if not is_speaking and can_start_new_segment and above_threshold_count >= START_CONSECUTIVE_FRAMES:
-                    is_speaking = True
-                    print(f"🎤 [Talk] Speaking started... (Vol: {volume:.2f})")
-                if is_speaking:
-                    silence_start_time = None
-                    audio_buffer.extend(audio_int16.tobytes())
-            
-            else:
-                above_threshold_count = 0
-                if is_speaking:
-                    audio_buffer.extend(audio_int16.tobytes())
-                    if silence_start_time is None:
-                        silence_start_time = now
-                    
-                    elif now - silence_start_time > SILENCE_DURATION:
-                        # 문장 종료라고 판단 (Silence Duration 초과)
-                        print("🛑 [Talk] Sentence ended. Requesting Whisper...")
-                        await flush_and_send()
+                    pass
 
     except WebSocketDisconnect:
-        print("🔌 [WS] Client Disconnected")
+        print("[WS] Client Disconnected")
     except Exception as e:
-        print(f"❌ [WS] Error: {e}")
+        print(f"[Realtime STT] Error: {e}")
+

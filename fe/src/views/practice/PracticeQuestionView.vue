@@ -20,16 +20,15 @@ const activeSurveyLevel = ref(null);
 const feedbackSectionRef = ref(null);
 
 // STT & Audio States
-const whisperTranscript = ref("");
-const tempTranscript = ref("");
-const interimTranscript = ref("");
+const finalTranscript = ref("");
+const partialTranscript = ref("");
 const sttResult = ref("");
-const finalTranscriptAccumulated = ref("");
 const whisperSocket = ref(null);
 let audioContext = null;
 let audioProcessor = null;
 let audioSource = null;
 let wsFinalizeResolver = null;
+let isAwaitingFinalAfterEos = false;
 
 // ============================================
 // 2. 복사 기능 관련 상태
@@ -82,9 +81,8 @@ const downsampleBuffer = (buffer, sampleRate, outSampleRate) => {
 };
 
 const updateSttDisplay = () => {
-  const finalText = whisperTranscript.value.trim();
+  const finalText = finalTranscript.value.trim();
   sttResult.value = finalText;
-  finalTranscriptAccumulated.value = finalText ? `${finalText} ` : "";
 };
 
 const normalizeText = (text) => text.replace(/\s+/g, " ").trim().toLowerCase();
@@ -243,9 +241,8 @@ const getDuration = (blob) => {
 watch(() => props.savedAnswer, (newAnswer) => {
   if (newAnswer) {
     koreanScript.value = newAnswer.korean_script || "";
-    whisperTranscript.value = newAnswer.english_script || "";
-    tempTranscript.value = "";
-    interimTranscript.value = "";
+    finalTranscript.value = newAnswer.english_script || "";
+    partialTranscript.value = "";
     updateSttDisplay();
   }
 }, { immediate: true });
@@ -262,13 +259,30 @@ const initAudioRecording = async () => {
       whisperSocket.value.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          if (data.type === 'full' && data.text) {
-            if (isDuplicateSuffix(whisperTranscript.value, data.text)) {
+          if ((data.type === 'final' || data.type === 'full') && data.text) {
+            if (isDuplicateSuffix(finalTranscript.value, data.text)) {
               return;
             }
-            whisperTranscript.value += data.text + " ";
-            tempTranscript.value = "";
+            finalTranscript.value += `${data.text} `;
+            partialTranscript.value = "";
             updateSttDisplay();
+            if (isAwaitingFinalAfterEos && wsFinalizeResolver) {
+              wsFinalizeResolver();
+              wsFinalizeResolver = null;
+              isAwaitingFinalAfterEos = false;
+            }
+            return;
+          }
+
+          if (data.type === 'partial') {
+            partialTranscript.value = data.text || "";
+            return;
+          }
+
+          if (data.type === 'error' && wsFinalizeResolver) {
+            wsFinalizeResolver();
+            wsFinalizeResolver = null;
+            isAwaitingFinalAfterEos = false;
           }
         } catch (e) { console.error(e); }
       };
@@ -301,7 +315,28 @@ const initAudioRecording = async () => {
       recordedBlob.value = blob;
       const duration = await getDuration(blob);
       recordedDuration.value = Math.round(duration);
-      if (whisperSocket.value) { whisperSocket.value.close(); whisperSocket.value = null; }
+      if (whisperSocket.value) {
+        if (whisperSocket.value.readyState === WebSocket.OPEN) {
+          await new Promise((resolve) => {
+            let resolved = false;
+            wsFinalizeResolver = () => {
+              if (resolved) return;
+              resolved = true;
+              resolve();
+            };
+            isAwaitingFinalAfterEos = true;
+            whisperSocket.value.send(JSON.stringify({ type: "end_of_stream" }));
+            setTimeout(() => {
+              if (resolved) return;
+              resolved = true;
+              isAwaitingFinalAfterEos = false;
+              resolve();
+            }, 1200);
+          });
+        }
+        whisperSocket.value.close();
+        whisperSocket.value = null;
+      }
       if (audioProcessor) { audioProcessor.disconnect(); audioSource.disconnect(); audioProcessor = null; audioSource = null; }
       if (audioContext) { audioContext.close(); audioContext = null; }
     };
@@ -320,9 +355,8 @@ const toggleRecording = async () => {
     recordedDuration.value = 0;
     sttResult.value = "";
     recordingTime.value = 0;
-    whisperTranscript.value = "";
-    tempTranscript.value = "";
-    interimTranscript.value = "";
+    finalTranscript.value = "";
+    partialTranscript.value = "";
     isRecording.value = true;
     timerInterval = setInterval(() => {
       recordingTime.value++;
@@ -436,10 +470,8 @@ const resetState = (keepKoreanScript = false) => {
   recordedBlob.value = null;
   recordedDuration.value = 0;
   recordingTime.value = 0;
-  finalTranscriptAccumulated.value = "";
-  whisperTranscript.value = "";
-  tempTranscript.value = "";
-  interimTranscript.value = "";
+  finalTranscript.value = "";
+  partialTranscript.value = "";
 
   isAnalyzed.value = false;
   isAnalyzing.value = false;
@@ -607,8 +639,9 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <div class="stt-box" :class="{ 'recording-border': isRecording }">
-              <p v-if="sttResult">{{ sttResult }}</p>
-              <p v-else class="placeholder">말씀하시면 실시간으로 변환됩니다</p>
+              <p v-if="finalTranscript" class="stt-final">{{ finalTranscript }}</p>
+              <p v-if="partialTranscript" class="stt-partial">{{ partialTranscript }}</p>
+              <p v-if="!finalTranscript && !partialTranscript" class="placeholder">말씀하시면 실시간으로 변환됩니다</p>
             </div>
           </div>
 
@@ -978,6 +1011,8 @@ textarea::placeholder { color: var(--text-tertiary); font-style: italic; font-we
   color: var(--text-primary);
   transition: all 0.2s;
 }
+.stt-final { margin: 0; white-space: pre-wrap; line-height: 1.6; }
+.stt-partial { margin: 8px 0 0; white-space: pre-wrap; line-height: 1.6; color: var(--text-tertiary); font-style: italic; }
 .placeholder { color: var(--text-tertiary); font-style: italic; }
 .recording-border { border-style: solid; border-color: #ef4444; background: rgba(239, 68, 68, 0.05); }
 
