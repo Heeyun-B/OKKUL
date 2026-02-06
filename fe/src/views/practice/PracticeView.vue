@@ -250,62 +250,64 @@ onMounted(async () => {
 
 <template>
   <div class="page-container">
-    <main v-if="currentStep === 'type'" class="page-content">
-      <h1 class="page-title">유형별 연습</h1>
-      <p class="subtitle">
-        OPIc 시험을 대비해<br>
-        <span class="highlight">부족한 유형</span>을 연습해보세요.
-      </p>
-      <div class="types-grid">
-        <div 
-          v-for="type in practiceTypes" 
-          :key="type.id" 
-          class="type-card"
-          @mouseenter="hoveredType = type.id"
-          @mouseleave="hoveredType = null"
-          @click="selectType(type)"
-        >
-          <div class="type-icon">
-            <span class="material-icons">{{ type.icon }}</span>
-          </div>
-          <h2 class="type-name">{{ type.name }}</h2>
-          <p class="type-desc" v-html="type.description"></p>
-          
-          <div class="hover-details">
-             <p class="info-text" v-html="type.details.info"></p>
+    <main class="page-content">
+      <div v-if="currentStep === 'type'" class="hero-section fade-in">
+        <h1 class="page-title">유형별 연습</h1>
+        <p class="subtitle">
+          OPIc 시험을 대비해<br>
+          <span class="highlight">부족한 유형</span>을 연습해보세요.
+        </p>
+        <div class="types-grid">
+          <div 
+            v-for="type in practiceTypes" 
+            :key="type.id" 
+            class="type-card"
+            @mouseenter="hoveredType = type.id"
+            @mouseleave="hoveredType = null"
+            @click="selectType(type)"
+          >
+            <div class="type-icon">
+              <span class="material-icons">{{ type.icon }}</span>
+            </div>
+            <h2 class="type-name">{{ type.name }}</h2>
+            <p class="type-desc" v-html="type.description"></p>
+            
+            <div class="hover-details">
+              <p class="info-text" v-html="type.details.info"></p>
+            </div>
           </div>
         </div>
       </div>
-    </main>
 
-    <main v-else-if="currentStep === 'topic-check'" class="page-content">
-      <h1 class="page-title">연습 주제 선택</h1>
-      
-      <div class="condition-card">
-        <div v-for="group in surveyData.topicGroups" :key="group.name" class="topic-group-section">
-          <div class="section-label">{{ group.name }}</div>
-          <div class="tag-group">
-            <button 
-              v-for="t in group.topics" 
-              :key="t.topicId" 
-              class="topic-btn"
-              :class="{ active: selectedTopic?.topicId === t.topicId }"
-              @click="selectTopic(t)"
-            >
-              # {{ t.name }}
-            </button>
+      <div v-else-if="currentStep === 'topic-check'">
+        <h1 class="page-title">연습 주제 선택</h1>
+        
+        <div class="condition-card">
+          <div v-for="group in surveyData.topicGroups" :key="group.name" class="topic-group-section">
+            <div class="section-label">{{ group.name }}</div>
+            <div class="tag-group">
+              <button 
+                v-for="t in group.topics" 
+                :key="t.topicId" 
+                class="topic-btn"
+                :class="{ active: selectedTopic?.topicId === t.topicId }"
+                @click="selectTopic(t)"
+              >
+                # {{ t.name }}
+              </button>
+            </div>
+            <div class="section-divider"></div>
           </div>
-          <div class="section-divider"></div>
         </div>
+        
+        <button 
+          class="start-btn" 
+          @click="goToQuestionPage"
+          :disabled="!selectedTopic"
+        >
+          선택한 주제로 연습 시작
+        </button>
       </div>
-      
-      <button 
-        class="start-btn" 
-        @click="goToQuestionPage"
-        :disabled="!selectedTopic"
-      >
-        선택한 주제로 연습 시작
-      </button>
     </main>
 
     <SurveySelectModal
@@ -322,33 +324,28 @@ onMounted(async () => {
 
 <style scoped>
 .page-container {
-  height: calc(100vh - var(--header-height));
-  min-height: 0 !important;
-  padding: 0 !important;
-  overflow: hidden;
-  background: #FDFBF5;
+  min-height: calc(100vh - var(--header-height));
+  background: var(--bg-color);
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-}
-
-@keyframes slideUpFade {
-  from {
-    opacity: 0;
-    transform: translateY(30px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 .page-content {
+  flex: 1;
   max-width: 1200px;
-  margin: 0 auto;
-  padding: 0;
   width: 100%;
-  animation: slideUpFade 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  margin: 0 auto;
+  padding: 64px 24px 32px;
+}
+
+.fade-in {
+  animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @media (max-width: 1024px) {
@@ -401,8 +398,19 @@ onMounted(async () => {
 
 .types-grid { 
   display: grid; 
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); 
-  gap: 24px; 
+  grid-template-columns: repeat(4, 1fr); 
+  gap: 20px; 
+  width: 100%;
+}
+@media (max-width: 1250px) {
+  .types-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .types-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .type-card { 

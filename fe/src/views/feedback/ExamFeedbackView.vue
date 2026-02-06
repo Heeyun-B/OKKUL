@@ -242,7 +242,7 @@ onBeforeUnmount(() => {
 
     <!-- 결과 화면 -->
     <template v-else-if="examResult">
-      <div class="result-container">
+      <div class="result-container fade-in">
         <!-- 헤더 -->
         <div class="result-header">
           <button @click="router.push('/feedback?category=EXAM')" class="back-btn">
@@ -503,6 +503,16 @@ onBeforeUnmount(() => {
 .result-container {
   max-width: 1200px;
   margin: 0 auto;
+  padding: 64px 24px;
+}
+
+.fade-in {
+  animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 /* 헤더 */

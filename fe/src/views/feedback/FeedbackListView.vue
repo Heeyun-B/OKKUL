@@ -93,7 +93,7 @@ const filteredHistory = computed(() => feedbackHistory.value);
 
 <template>
   <div class="feedback-list-page">
-    <div class="container">
+    <div class="container fade-in">
       <header class="page-header">
         <div v-if="currentCategory" class="header-nav">
           <button @click="goBackToCategories" class="back-link">
@@ -180,13 +180,21 @@ const filteredHistory = computed(() => feedbackHistory.value);
 
 <style scoped>
 .feedback-list-page {
-  height: calc(100vh - var(--header-height));
-  overflow-y: auto;
+  min-height: calc(100vh - var(--header-height));
   background: var(--bg-color);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 40px 0;
+  padding: 64px 0;
+}
+
+.fade-in {
+  animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .container {
@@ -227,7 +235,6 @@ const filteredHistory = computed(() => feedbackHistory.value);
 }
 
 .page-title {
-  margin-top: 20px;
   font-size: 2.6rem;
   font-weight: 800;
   color: var(--text-primary);
@@ -261,19 +268,8 @@ const filteredHistory = computed(() => feedbackHistory.value);
   opacity: 0.8;
 }
 
-@keyframes slideUpFade {
-  from {
-    opacity: 0;
-    transform: translateY(30px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 .visible-animation {
-  animation: slideUpFade 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 /* 카테고리 선택 스타일 */

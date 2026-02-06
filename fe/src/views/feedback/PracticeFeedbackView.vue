@@ -409,8 +409,10 @@ const handleCopy = async (text, id) => {
 .practice-feedback-page {
   min-height: 100vh;
   background: #FDFBF5; /* Soft beige background */
-  padding: 40px 100px; /* Consolidated padding to accommodate arrows at -80px */
+  padding: 48px 100px; /* Standardized top padding */
 }
+
+@keyframes slideUpFade { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
 
 .feedback-container {
   max-width: 1200px; /* Increased from 1000px */
@@ -920,6 +922,15 @@ const handleCopy = async (text, id) => {
 .correction-item:hover {
   border-color: var(--primary-color);
   box-shadow: var(--shadow-md);
+}
+
+.practice-feedback-page {
+  min-height: calc(100vh - var(--header-height));
+  background: var(--bg-color);
+  padding: 64px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 
 .correction-number {
