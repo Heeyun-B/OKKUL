@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, inject } from "vue";
-import { useRouter, useRoute } from "vue-router";
+import { useRouter, useRoute, onBeforeRouteLeave } from "vue-router";
 import { useSurveyStore } from "@/stores/survey";
 
 const router = useRouter();
@@ -332,10 +332,7 @@ const goBack = () => {
   if (currentStep.value > 1) {
     currentStep.value--;
   } else {
-    // 1단계에서 뒤로가기 시 홈 또는 이전 페이지로 이동
-    if (confirm('설문 조사를 중단하고 홈으로 이동하시겠습니까?')) {
-      router.push('/');
-    }
+    handleExit();
   }
 };
 
@@ -383,6 +380,36 @@ const submitSurvey = () => {
 };
 
 const showGuide = ref(false);
+const showExitModal = ref(false);
+const isExiting = ref(false);
+
+const handleExit = () => {
+  showExitModal.value = true;
+};
+
+const confirmExit = () => {
+  isExiting.value = true;
+  showExitModal.value = false;
+  
+  const from = route.query.from;
+  if (from === 'exam') {
+    router.push('/exam');
+  } else if (from === 'practice') {
+    router.push({ path: '/practice', query: { ...route.query } });
+  } else {
+    router.push('/');
+  }
+};
+
+// 브라우저 뒤로가기 및 내비게이션 보호
+onBeforeRouteLeave((to, from, next) => {
+  if (isExiting.value) {
+    next();
+  } else {
+    showExitModal.value = true;
+    next(false);
+  }
+});
 
 
 </script>
@@ -392,7 +419,7 @@ const showGuide = ref(false);
     <main class="page-content">
       <div class="survey-container">
         <div class="survey-header-section">
-          <button @click="router.push('/')" class="quit-btn">
+          <button @click="handleExit" class="quit-btn">
             <span class="material-symbols-outlined">close</span>
             나가기
           </button>
@@ -977,6 +1004,24 @@ const showGuide = ref(false);
           </div>
         </section>
 
+        <!-- 플로팅 선택 개수 배지 파트 4 -->
+        <transition name="fade-scale">
+          <div 
+            v-if="currentStep === 4" 
+            class="floating-selection-badge"
+            :class="{ 'is-valid': totalSelected >= 12 }"
+          >
+            <div class="badge-content">
+              <span class="badge-label">선택 항목</span>
+              <span class="badge-count">{{ totalSelected }}</span>
+              <span class="badge-target">/ 12</span>
+            </div>
+            <div v-if="totalSelected >= 12" class="badge-check">
+              <span class="material-icons">check_circle</span>
+            </div>
+          </div>
+        </transition>
+
         <!-- Navigation Controls -->
         <div class="navigation-controls">
           <button @click="goBack" class="nav-btn back-btn">Back</button>
@@ -1023,6 +1068,22 @@ const showGuide = ref(false);
             </div>
           </div>
           <button @click="showGuide = false" class="modal-close-btn">확인</button>
+        </div>
+      </div>
+    </transition>
+
+    <!-- Exit Confirmation Modal -->
+    <transition name="fade">
+      <div v-if="showExitModal" class="modal-overlay" @click="showExitModal = false">
+        <div class="modal-card exit-modal" @click.stop>
+          <div class="modal-header">
+            <h3>설문 중단</h3>
+            <p class="subtitle">설문 조사를 중단하시겠습니까?<br>지금까지 입력한 정보는 저장되지 않습니다.</p>
+          </div>
+          <div class="modal-footer">
+            <button @click="showExitModal = false" class="modal-btn cancel">계속하기</button>
+            <button @click="confirmExit" class="modal-btn confirm">나가기</button>
+          </div>
         </div>
       </div>
     </transition>
@@ -1299,7 +1360,7 @@ const showGuide = ref(false);
   cursor: not-allowed;
 }
 
-/* Modal - ExamQuestionView 스타일 적용 (일관성 유지) */
+/* 모달 스타일 */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -1400,6 +1461,46 @@ const showGuide = ref(false);
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
 }
 
+/* Modal Footer & Buttons for Exit Modal */
+.modal-footer {
+  padding: 0 40px 40px;
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+}
+
+.modal-btn {
+  flex: 1;
+  padding: 16px;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: all 0.2s;
+  border: none;
+}
+
+.modal-btn.cancel {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.modal-btn.cancel:hover {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.modal-btn.confirm {
+  background: #fee2e2;
+  color: #ef4444;
+}
+
+.modal-btn.confirm:hover {
+  background: #fecaca;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+}
+
 /* Animations */
 .fade-slide-enter-active,
 .fade-slide-leave-active {
@@ -1424,5 +1525,93 @@ const showGuide = ref(false);
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
+}
+
+/* 플로팅 선택 개수 배지 스타일 */
+.floating-selection-badge {
+  position: fixed;
+  bottom: 160px; /* 100px -> 160px 로 상향 조정 */
+  right: 40px;
+  background: rgba(255, 255, 255, 0.85); /* 투명도 조절 */
+  backdrop-filter: blur(8px); /* 연한 유리 효과 */
+  padding: 12px 24px;
+  border-radius: 20px; /* 원형보다는 둥근 사각형 느낌으로 */
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08); /* 그림자 약화 */
+  border: 1px solid rgba(var(--primary-color-rgb), 0.2);
+  z-index: 100;
+  pointer-events: none; /* 버튼처럼 클릭되지 않도록 설정 */
+  transition: all 0.4s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.floating-selection-badge.is-valid {
+  background: rgba(255, 249, 196, 0.9); /* var(--primary-light) 느낌의 투명 배경 */
+  border-color: var(--primary-color);
+  transform: none; /* 스케일 변화 제거 (버튼 느낌 최소화) */
+}
+
+.badge-content {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.badge-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-right: 4px;
+}
+
+.badge-count {
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: var(--primary-color);
+}
+
+.floating-selection-badge.is-valid .badge-count {
+  color: #8B7300;
+}
+
+.badge-target {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.badge-check {
+  color: var(--primary-color);
+  display: flex;
+  align-items: center;
+}
+
+.floating-selection-badge.is-valid .badge-check {
+  color: #8B7300;
+}
+
+/* Fade Scale Animation for Badge */
+.fade-scale-enter-active,
+.fade-scale-leave-active {
+  transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.fade-scale-enter-from {
+  opacity: 0;
+  transform: scale(0.5) translateY(20px);
+}
+
+.fade-scale-leave-to {
+  opacity: 0;
+  transform: scale(0.8) translateY(10px);
+}
+
+@media (max-width: 768px) {
+  .floating-selection-badge {
+    right: 20px;
+    bottom: 140px; /* 90px -> 140px 로 상향 조정 */
+    padding: 10px 16px;
+  }
 }
 </style>
