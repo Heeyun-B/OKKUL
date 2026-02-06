@@ -332,6 +332,9 @@ const initAudioRecording = async () => {
 
           updateSttDisplay();
         }
+        if (data.type === 'vad_debug') {
+          console.debug("[WS][VAD]", data);
+        }
       } catch (e) {
         console.error("[WS] Message Parse Error", e);
       }

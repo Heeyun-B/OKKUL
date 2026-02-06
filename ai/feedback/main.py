@@ -248,11 +248,19 @@ async def transcribe_audio_async(audio_bytes):
         buffer.seek(0)
         start_time = time.time()
         
-        transcript = await client.audio.transcriptions.create(
-            model="whisper-1", 
-            file=buffer,
-            language="en"
-        )
+        whisper_prompt = os.getenv("WHISPER_PROMPT")
+        whisper_language = os.getenv("WHISPER_LANGUAGE", "en")
+
+        request_kwargs = {
+            "model": "whisper-1",
+            "file": buffer,
+            "language": whisper_language,
+            "temperature": 0,
+        }
+        if whisper_prompt:
+            request_kwargs["prompt"] = whisper_prompt
+
+        transcript = await client.audio.transcriptions.create(**request_kwargs)
         print(f"🚀 [Whisper] OpenAI 응답 완료 ({time.time() - start_time:.2f}s)")
         return transcript.text
 
@@ -269,10 +277,19 @@ async def websocket_endpoint(websocket: WebSocket):
     silence_start_time = None
     is_speaking = False
     
-    # VAD 파라미터
-    SILENCE_THRESHOLD = 0.3
-    SILENCE_DURATION = 1.08
-    MIN_AUDIO_LENGTH = 16000 * 2 * 0.5 
+    # VAD parameters
+    SILENCE_THRESHOLD = float(os.getenv("VAD_SILENCE_THRESHOLD", "0.05"))
+    SILENCE_DURATION = float(os.getenv("VAD_SILENCE_DURATION", "1.2"))
+    MIN_AUDIO_LENGTH = int(16000 * 2 * float(os.getenv("VAD_MIN_AUDIO_SEC", "0.8")))
+    NOISE_FLOOR_INIT = float(os.getenv("VAD_NOISE_FLOOR_INIT", "0.01"))
+    NOISE_FLOOR_ALPHA = float(os.getenv("VAD_NOISE_FLOOR_ALPHA", "0.95"))
+    SPEECH_MARGIN = float(os.getenv("VAD_SPEECH_MARGIN", "2.5"))
+    MAX_DYNAMIC_THRESHOLD = float(os.getenv("VAD_MAX_DYNAMIC_THRESHOLD", "0.2"))
+    VAD_DEBUG = os.getenv("VAD_DEBUG", "0").lower() in ("1", "true", "yes", "on")
+    VAD_DEBUG_INTERVAL = int(os.getenv("VAD_DEBUG_INTERVAL", "10"))
+
+    noise_floor = NOISE_FLOOR_INIT
+    frame_count = 0
 
     try:
         while True:
@@ -282,10 +299,33 @@ async def websocket_endpoint(websocket: WebSocket):
             # 오디오 처리 (Numpy 변환)
             audio_float32 = np.frombuffer(audio_bytes, dtype=np.float32)
             audio_int16 = (audio_float32 * 32767).astype(np.int16)
-            volume = np.max(np.abs(audio_float32)) if len(audio_float32) > 0 else 0
+            if len(audio_float32) > 0:
+                rms = float(np.sqrt(np.mean(np.square(audio_float32), dtype=np.float64)))
+            else:
+                rms = 0.0
+
+            if not is_speaking:
+                noise_floor = (NOISE_FLOOR_ALPHA * noise_floor) + ((1.0 - NOISE_FLOOR_ALPHA) * rms)
+
+            dynamic_threshold = max(
+                SILENCE_THRESHOLD,
+                min(MAX_DYNAMIC_THRESHOLD, noise_floor * SPEECH_MARGIN),
+            )
+
+            frame_count += 1
+            if VAD_DEBUG and frame_count % max(1, VAD_DEBUG_INTERVAL) == 0:
+                await websocket.send_json(
+                    {
+                        "type": "vad_debug",
+                        "rms": round(rms, 6),
+                        "noise_floor": round(noise_floor, 6),
+                        "dynamic_threshold": round(dynamic_threshold, 6),
+                        "is_speaking": is_speaking,
+                    }
+                )
             
             # VAD Logic
-            if volume > SILENCE_THRESHOLD:
+            if rms > dynamic_threshold:
                 if not is_speaking:
                     is_speaking = True
                     print("🎤 [Talk] Speaking started...")
