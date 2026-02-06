@@ -22,8 +22,8 @@ public class SurveyMapper {
 
     /**
      * SurveyCreateRequest (Dto) -> Survey (Entity)
-     * @param userId
-     * @param request
+     * @param userId 유저 ID
+     * @param request SurveyCreateRequest
      * @return Survey
      */
     public Survey toEntity(Long userId, SurveyCreateRequest request) {
@@ -38,7 +38,7 @@ public class SurveyMapper {
         // 2. 응답에 따른 토픽 ID를 비즈니스 규칙에 따라 추가합니다.
         // 규칙 1: 직업 유무 및 관리직 여부
         if (request.getHasJob() != null &&request.getHasJob()) {
-            if (request.getManager()) {
+			if (request.getManager() != null && request.getManager()) {
                 allTopicIds.add(501L);  // hasJob && isManager
             } else { // isManager가 false 또는 null인 경우
                 allTopicIds.add(502L);  // hasJob && !isManager
@@ -48,7 +48,7 @@ public class SurveyMapper {
         }
 
         // 규칙 2: 학생 여부
-        if (request.getStudent()) {
+        if (request.getStudent() != null && request.getStudent()) {
             allTopicIds.add(601L);      // 학생 True
         } else {
             allTopicIds.add(602L);      // 학생 False
