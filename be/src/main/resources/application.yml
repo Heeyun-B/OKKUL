@@ -90,7 +90,7 @@ minio:
 
 ai:
   server:
-    url: ${AI_SERVER_ENDPOINT:https://ai.dev.okkul.site}
+    url: ${AI_SERVER_ENDPOINT:https://ai.okkul.site}
 
 notification:
   mattermost:
