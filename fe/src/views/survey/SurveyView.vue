@@ -977,6 +977,24 @@ const showGuide = ref(false);
           </div>
         </section>
 
+        <!-- 플로팅 선택 개수 배지 파트 4 -->
+        <transition name="fade-scale">
+          <div 
+            v-if="currentStep === 4" 
+            class="floating-selection-badge"
+            :class="{ 'is-valid': totalSelected >= 12 }"
+          >
+            <div class="badge-content">
+              <span class="badge-label">선택 항목</span>
+              <span class="badge-count">{{ totalSelected }}</span>
+              <span class="badge-target">/ 12</span>
+            </div>
+            <div v-if="totalSelected >= 12" class="badge-check">
+              <span class="material-icons">check_circle</span>
+            </div>
+          </div>
+        </transition>
+
         <!-- Navigation Controls -->
         <div class="navigation-controls">
           <button @click="goBack" class="nav-btn back-btn">Back</button>
@@ -1424,5 +1442,93 @@ const showGuide = ref(false);
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
+}
+
+/* Floating Selection Badge Styles */
+.floating-selection-badge {
+  position: fixed;
+  bottom: 160px; /* 100px -> 160px 로 상향 조정 */
+  right: 40px;
+  background: rgba(255, 255, 255, 0.85); /* 투명도 조절 */
+  backdrop-filter: blur(8px); /* 연한 유리 효과 */
+  padding: 12px 24px;
+  border-radius: 20px; /* 원형보다는 둥근 사각형 느낌으로 */
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08); /* 그림자 약화 */
+  border: 1px solid rgba(var(--primary-color-rgb), 0.2);
+  z-index: 100;
+  pointer-events: none; /* 버튼처럼 클릭되지 않도록 설정 */
+  transition: all 0.4s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.floating-selection-badge.is-valid {
+  background: rgba(255, 249, 196, 0.9); /* var(--primary-light) 느낌의 투명 배경 */
+  border-color: var(--primary-color);
+  transform: none; /* 스케일 변화 제거 (버튼 느낌 최소화) */
+}
+
+.badge-content {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.badge-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-right: 4px;
+}
+
+.badge-count {
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: var(--primary-color);
+}
+
+.floating-selection-badge.is-valid .badge-count {
+  color: #8B7300;
+}
+
+.badge-target {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.badge-check {
+  color: var(--primary-color);
+  display: flex;
+  align-items: center;
+}
+
+.floating-selection-badge.is-valid .badge-check {
+  color: #8B7300;
+}
+
+/* Fade Scale Animation for Badge */
+.fade-scale-enter-active,
+.fade-scale-leave-active {
+  transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.fade-scale-enter-from {
+  opacity: 0;
+  transform: scale(0.5) translateY(20px);
+}
+
+.fade-scale-leave-to {
+  opacity: 0;
+  transform: scale(0.8) translateY(10px);
+}
+
+@media (max-width: 768px) {
+  .floating-selection-badge {
+    right: 20px;
+    bottom: 140px; /* 90px -> 140px 로 상향 조정 */
+    padding: 10px 16px;
+  }
 }
 </style>
