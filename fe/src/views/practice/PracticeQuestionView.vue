@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import okkulSvg from '@/assets/images/okkul.svg'
 import { useRoute, useRouter } from "vue-router";
 import { practicesApi, surveysApi } from "@/api";
@@ -15,6 +15,9 @@ const authStore = useAuthStore();
 const practiceIdRef = ref(null);
 const activeSurveyId = ref(null);
 const activeSurveyLevel = ref(null);
+
+// [NEW] 스크롤 이동을 위한 Element Reference
+const feedbackSectionRef = ref(null);
 
 // STT & Audio States
 const whisperTranscript = ref("");
@@ -127,7 +130,7 @@ const currentAudio = ref(null);
 const loadQuestionsForTopic = async (topicId) => {
   console.log(`[Practice] 로드 시작 - TopicID: ${topicId}`);
 
-  resetState(); // 주제 변경 시에는 스크립트 초기화 (기본값 false)
+  resetState();
   if (currentAudio.value) {
     currentAudio.value.pause();
     currentAudio.value = null;
@@ -371,20 +374,30 @@ const pollForFeedback = (practiceAnswerId) => {
       if (result.feedbackStatus === "COMPLETED") {
         clearInterval(pollInterval);
         isAnalyzing.value = false;
+
         feedbackData.value = (result.scriptCorrections || []).map((item) => ({
           original: item.originalSegment,
           improved: item.correctedSegment,
           reason: item.comment || "피드백 없음",
         }));
+
         overallFeedback.value = [
           { label: "주제 적합성", text: result.relevanceFeedback || "피드백 없음" },
           { label: "논리성", text: result.logicFeedback || "피드백 없음" },
           { label: "유창성", text: result.fluencyFeedback || "피드백 없음" },
         ];
         aiImprovedAnswer.value = result.aiImprovedAnswer || "";
+
         isAnalyzed.value = true;
         currentPage.value = 0;
         emit("answer-submitted", result);
+
+        // 분석 완료 시 피드백 섹션으로 자동 스크롤
+        await nextTick();
+        if (feedbackSectionRef.value) {
+          feedbackSectionRef.value.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
       } else if (result.feedbackStatus === "FAILED") {
         clearInterval(pollInterval);
         isAnalyzing.value = false;
@@ -434,14 +447,12 @@ const highlightFromCard = (index) => {
 };
 
 // ============================================
-// 7. 초기화 및 리셋 (수정됨)
+// 7. 초기화 및 리셋
 // ============================================
 const resetState = (keepKoreanScript = false) => {
-  // [FIX] 한국어 스크립트 유지 여부 조건 추가
   if (!keepKoreanScript) {
     koreanScript.value = "";
   }
-
   sttResult.value = "";
   recordedBlob.value = null;
   recordedDuration.value = 0;
@@ -472,8 +483,7 @@ const resetState = (keepKoreanScript = false) => {
 
 const retryQuestion = () => {
   if (confirm("다시 연습하시겠습니까?")) {
-    // [FIX] true를 전달하여 스크립트 유지
-    resetState(true);
+    resetState(true); // true = 한국어 스크립트 유지
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 };
@@ -484,7 +494,7 @@ const isLastQuestion = computed(() => {
 });
 
 const nextQuestion = () => {
-  resetState(); // 다음 문제로 갈 때는 초기화 (false)
+  resetState(); // false (기본값) = 초기화
   currentQuestionIndex.value++;
   window.scrollTo({ top: 0, behavior: 'smooth' });
 };
@@ -636,7 +646,7 @@ onBeforeUnmount(() => {
           </div>
         </section>
 
-        <section class="analysis-area" v-if="isAnalyzed">
+        <section class="analysis-area" v-if="isAnalyzed" ref="feedbackSectionRef">
           <div class="bookmark-tabs">
             <button :class="['bookmark', { active: currentTab === 'sentence' }]" @click="currentTab = 'sentence'">
               문장 피드백
