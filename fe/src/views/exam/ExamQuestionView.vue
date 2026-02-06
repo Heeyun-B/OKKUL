@@ -190,6 +190,7 @@ const initializeExam = async () => {
       currentQuestionIndex.value = data.currentIndex;
       adjustedDifficulty.value = data.adjustedDifficulty || null;
       initialDifficulty.value = data.initialDifficulty || 1;
+      totalExamTime.value = data.totalExamTime || 0; // 경과 시간 로드
       totalQuestions.value = getTotalQuestionsByLevel(adjustedDifficulty.value || initialDifficulty.value);
       
       console.log('[ExamQuestionView] 저장된 진행 상황 로드:', data);
@@ -613,7 +614,8 @@ const saveProgress = () => {
     initialDifficulty: initialDifficulty.value,
     adjustedDifficulty: adjustedDifficulty.value,
     isSubmitted: isSubmitted.value,
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
+    totalExamTime: totalExamTime.value
   };
   
   localStorage.setItem(`exam_${examId.value}`, JSON.stringify(data));
@@ -622,7 +624,7 @@ const saveProgress = () => {
   localStorage.setItem('incompleteExam', JSON.stringify({
     examId: examId.value,
     currentQuestion: currentQuestionIndex.value + 1,
-    remainingTime: formattedTotalTime.value,
+    elapsedTime: formattedTotalTime.value, // remainingTime -> elapsedTime 명칭 변경
     isSubmitted: isSubmitted.value,
     currentIndex: currentQuestionIndex.value,
     totalQuestions: totalQuestions.value
