@@ -1374,7 +1374,7 @@ onBeforeRouteLeave((to, from, next) => {
 }
 
 .modal-card {
-  background: #FFFFFF;
+  background: #FFFFFF !important;
   border-radius: 24px;
   max-width: 520px;
   width: 90%;
@@ -1382,6 +1382,7 @@ onBeforeRouteLeave((to, from, next) => {
   border: 1px solid #e2e8f0;
   overflow: hidden;
   padding-bottom: 32px;
+  z-index: 2000;
 }
 
 .modal-header {
