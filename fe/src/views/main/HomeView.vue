@@ -59,25 +59,22 @@ const dashboardCards = [
     icon: 'play_lesson', 
     title: '실전 모의고사',
     desc: '실전과 동일한 환경 테스트',
-    path: '/exam' 
+    path: '/exam',
+    type: 'exam'
   },
   { 
     icon: 'category', 
     title: '유형별 연습',
     desc: '취약 유형 집중 공략',
-    path: '/practice' 
+    path: '/practice',
+    type: 'practice'
   },
   { 
     icon: 'history_edu', 
     title: '피드백 내역',
     desc: '나의 성장 기록 리포트',
-    path: '/feedback' 
-  },
-  { 
-    icon: 'account_circle', 
-    title: '마이페이지',
-    desc: '정보 수정 및 목표 관리',
-    path: '/mypage' 
+    path: '/feedback',
+    type: 'feedback'
   }
 ]
 
@@ -153,6 +150,7 @@ const handleCardClick = (path) => {
             v-for="(card, index) in dashboardCards" 
             :key="index"
             class="dashboard-card"
+            :class="card.type"
             @click="handleCardClick(card.path)"
           >
             <div class="icon-box">
@@ -366,19 +364,19 @@ const handleCardClick = (path) => {
   display: flex;
   justify-content: center;
   align-items: center;
-  min-height: calc(95vh - var(--header-height));
-  padding: 20px;
+  min-height: calc(90vh - var(--header-height));
+  padding: 40px 20px;
   background: var(--bg-color);
-  position: relative; /* Make dashboard-container the positioning context */
+  position: relative;
 }
 
 .dashboard-inner {
-  max-width: 1000px;
+  max-width: 1100px;
   width: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center; /* Center content horizontally */
-  position: relative; /* Make dashboard-inner the positioning context for absolute children */
+  align-items: center;
+  position: relative;
 }
 
 .welcome-section {
@@ -404,65 +402,76 @@ const handleCardClick = (path) => {
 
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 24px;
-  width: 100%; /* Ensure it takes full width within its parent */
+  grid-template-columns: repeat(3, 1fr);
+  gap: 32px;
+  width: 100%;
+}
+
+@media (max-width: 900px) {
+  .card-grid {
+    grid-template-columns: 1fr;
+    max-width: 400px;
+  }
 }
 
 .dashboard-card {
   background: #FFF;
-  border: 1px solid #F0F0F0;
-  border-radius: var(--radius-lg);
-  padding: 32px 24px;
+  border: 1px solid #F1E9DA;
+  border-radius: 32px;
+  padding: 48px 24px;
   text-align: center;
   cursor: pointer;
-  transition: all 0.3s;
+  transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
   box-shadow: 0 4px 12px rgba(0,0,0,0.02);
   display: flex;
   flex-direction: column;
   align-items: center;
+  position: relative;
+  overflow: hidden;
 }
 
 .dashboard-card:hover {
-  transform: translateY(-8px);
-  box-shadow: 0 15px 30px rgba(0,0,0,0.06);
-  border-color: var(--honey-200);
+  transform: translateY(-12px);
+  box-shadow: 0 20px 40px rgba(0,0,0,0.06);
+  border-color: var(--honey-300);
 }
 
 .icon-box {
-  width: 60px;
-  height: 60px;
+  width: 72px;
+  height: 72px;
   background: var(--honey-50);
-  border-radius: 50%;
+  border-radius: 20px;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 20px;
-  color: #FBC02D;
+  margin-bottom: 24px;
+  color: var(--honey-600);
   transition: all 0.3s;
 }
 
 .dashboard-card:hover .icon-box {
-  background: var(--honey-300);
-  color: #FFF;
+  transform: rotate(10deg) scale(1.1);
+  background: var(--honey-100);
+  box-shadow: 0 8px 16px rgba(0,0,0,0.05);
 }
 
 .card-title {
-  font-size: 1.2rem;
-  font-weight: 700;
+  font-size: 1.25rem;
+  font-weight: 800;
   color: var(--text-main);
-  margin-bottom: 8px;
+  margin-bottom: 12px;
   transition: color 0.3s;
 }
 
 .dashboard-card:hover .card-title {
-  color: var(--honey-600);
+  color: var(--text-main);
 }
 
 .card-desc {
   font-size: 0.95rem;
-  color: var(--text-tertiary);
-  line-height: 1.4;
+  color: var(--text-sub);
+  line-height: 1.5;
+  opacity: 0.8;
 }
 
 /* Animations */
