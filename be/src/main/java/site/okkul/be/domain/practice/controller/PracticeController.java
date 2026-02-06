@@ -25,6 +25,8 @@ public class PracticeController implements PracticeControllerDocs {
     @PostMapping
     public ResponseEntity<PracticeCreateResponse> startPractice(
             @RequestParam Long surveyId,
+
+
             @RequestParam Long topicId,
             @RequestParam Long typeId,
             @AuthenticationPrincipal UserDetails userDetails) {
