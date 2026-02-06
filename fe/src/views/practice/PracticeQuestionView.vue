@@ -272,7 +272,17 @@ const initRecognition = () => {
 
     for (let i = event.resultIndex; i < event.results.length; ++i) {
       if (event.results[i].isFinal) {
-        newFinal += event.results[i][0].transcript + " ";
+        const text = event.results[i][0].transcript;
+        const trimmedText = text.trim();
+        const currentWhisper = whisperTranscript.value.trim();
+        
+        // 중복 방지: Whisper 결과의 끝부분과 일치하면 무시
+        if (currentWhisper.endsWith(trimmedText)) {
+            console.log(`[Stt] Duplicate ignored: "${trimmedText}"`);
+            continue;
+        }
+        
+        newFinal += text + " ";
       } else {
         currentInterim += event.results[i][0].transcript;
       }
