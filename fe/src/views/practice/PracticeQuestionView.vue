@@ -615,9 +615,11 @@ const highlightFromCard = (index) => {
 // 5. 다음 문제 / 다시 하기 액션
 // ============================================
 
-const resetState = () => {
+const resetState = (keepKoreanScript = false) => {
   // 입력 및 녹음 데이터 초기화
-  koreanScript.value = "";
+  if (!keepKoreanScript) {
+    koreanScript.value = "";
+  }
   sttResult.value = "";
   recordedBlob.value = null;
   recordedDuration.value = 0;
@@ -666,7 +668,7 @@ const resetState = () => {
 
 const retryQuestion = () => {
   if (confirm("현재 문제를 다시 연습해보시겠습니까?")) {
-    resetState();
+    resetState(true); // true를 전달하여 한국어 스크립트 유지
     // 스크롤을 맨 위로 (질문 다시 볼 수 있게)
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
