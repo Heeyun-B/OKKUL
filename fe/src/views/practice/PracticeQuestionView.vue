@@ -27,6 +27,10 @@ const whisperSocket = ref(null);
 let audioContext = null;
 let audioProcessor = null;
 let audioSource = null;
+let mediaStream = null;
+let isInitializingRecording = false;
+let recordingInitToken = 0;
+let abortCurrentRecording = false;
 let wsFinalizeResolver = null;
 let isAwaitingFinalAfterEos = false;
 
@@ -92,6 +96,43 @@ const isDuplicateSuffix = (existingText, incomingText) => {
   const incoming = normalizeText(incomingText || "");
   if (!existing || !incoming) return false;
   return existing.endsWith(incoming);
+};
+
+const closeWhisperSocket = () => {
+  const socket = whisperSocket.value;
+  whisperSocket.value = null;
+  if (!socket) return;
+
+  if (socket.readyState === WebSocket.OPEN) {
+    socket.close();
+    return;
+  }
+
+  if (socket.readyState === WebSocket.CONNECTING) {
+    socket.onopen = () => socket.close();
+    socket.onerror = () => {};
+  }
+};
+
+const cleanupRecordingResources = async () => {
+  closeWhisperSocket();
+
+  if (audioProcessor) {
+    try { audioProcessor.disconnect(); } catch (_) {}
+    audioProcessor = null;
+  }
+  if (audioSource) {
+    try { audioSource.disconnect(); } catch (_) {}
+    audioSource = null;
+  }
+  if (audioContext) {
+    try { await audioContext.close(); } catch (_) {}
+    audioContext = null;
+  }
+  if (mediaStream) {
+    mediaStream.getTracks().forEach((track) => track.stop());
+    mediaStream = null;
+  }
 };
 
 const getDynamicTypeId = (type, level) => {
@@ -248,15 +289,24 @@ watch(() => props.savedAnswer, (newAnswer) => {
 }, { immediate: true });
 
 const initAudioRecording = async () => {
+  const initToken = ++recordingInitToken;
+  isInitializingRecording = true;
+
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (initToken !== recordingInitToken) {
+      stream.getTracks().forEach((track) => track.stop());
+      return false;
+    }
+    mediaStream = stream;
 
     // Whisper WS
     const wsUrl = import.meta.env.VITE_WHISPER_WS_URL;
     if (wsUrl) {
-      whisperSocket.value = new WebSocket(wsUrl);
-      whisperSocket.value.onopen = () => console.log("[WS] Connected");
-      whisperSocket.value.onmessage = (event) => {
+      const socket = new WebSocket(wsUrl);
+      whisperSocket.value = socket;
+      socket.onopen = () => console.log("[WS] Connected");
+      socket.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
           if ((data.type === 'final' || data.type === 'full') && data.text) {
@@ -289,19 +339,24 @@ const initAudioRecording = async () => {
     }
 
     // AudioContext
-    audioContext = new (window.AudioContext || window.webkitAudioContext)();
-    audioSource = audioContext.createMediaStreamSource(stream);
+    const localAudioContext = new (window.AudioContext || window.webkitAudioContext)();
+    audioContext = localAudioContext;
+    audioSource = localAudioContext.createMediaStreamSource(stream);
     try {
-      await audioContext.audioWorklet.addModule('/audio-processor.js');
-      const audioWorkletNode = new AudioWorkletNode(audioContext, 'audio-processor');
+      await localAudioContext.audioWorklet.addModule('/audio-processor.js');
+      if (initToken !== recordingInitToken || !audioContext || audioContext !== localAudioContext) {
+        return false;
+      }
+
+      const audioWorkletNode = new AudioWorkletNode(localAudioContext, 'audio-processor');
       audioWorkletNode.port.onmessage = (event) => {
-        if (whisperSocket.value && whisperSocket.value.readyState === WebSocket.OPEN) {
+        if (whisperSocket.value && whisperSocket.value.readyState === WebSocket.OPEN && audioContext) {
           const downsampled = downsampleBuffer(event.data, audioContext.sampleRate, 24000);
           whisperSocket.value.send(downsampled);
         }
       };
       audioSource.connect(audioWorkletNode);
-      audioWorkletNode.connect(audioContext.destination);
+      audioWorkletNode.connect(localAudioContext.destination);
       audioProcessor = audioWorkletNode;
     } catch (err) { console.error("Worklet error", err); }
 
@@ -311,6 +366,10 @@ const initAudioRecording = async () => {
     audioChunks = [];
     audioRecorder.ondataavailable = (event) => { if (event.data.size > 0) audioChunks.push(event.data); };
     audioRecorder.onstop = async () => {
+      if (abortCurrentRecording) {
+        abortCurrentRecording = false;
+        return;
+      }
       const blob = new Blob(audioChunks, { type: mimeType });
       recordedBlob.value = blob;
       const duration = await getDuration(blob);
@@ -334,29 +393,39 @@ const initAudioRecording = async () => {
             }, 1200);
           });
         }
-        whisperSocket.value.close();
-        whisperSocket.value = null;
+        closeWhisperSocket();
       }
-      if (audioProcessor) { audioProcessor.disconnect(); audioSource.disconnect(); audioProcessor = null; audioSource = null; }
-      if (audioContext) { audioContext.close(); audioContext = null; }
+      await cleanupRecordingResources();
     };
     audioRecorder.start();
-  } catch (e) { console.error(e); alert("마이크 권한 필요"); }
+    return true;
+  } catch (e) {
+    console.error(e);
+    alert("마이크 권한 필요");
+    await cleanupRecordingResources();
+    return false;
+  } finally {
+    isInitializingRecording = false;
+  }
 };
 
 const toggleRecording = async () => {
+  if (isInitializingRecording) return;
+
   if (isRecording.value) {
+    abortCurrentRecording = false;
     if (audioRecorder && audioRecorder.state === "recording") audioRecorder.stop();
     clearInterval(timerInterval);
     isRecording.value = false;
   } else {
-    await initAudioRecording();
     recordedBlob.value = null;
     recordedDuration.value = 0;
     sttResult.value = "";
     recordingTime.value = 0;
     finalTranscript.value = "";
     partialTranscript.value = "";
+    const started = await initAudioRecording();
+    if (!started) return;
     isRecording.value = true;
     timerInterval = setInterval(() => {
       recordingTime.value++;
@@ -463,6 +532,9 @@ const highlightFromCard = (index) => {
 // 7. 초기화 및 리셋
 // ============================================
 const resetState = (keepKoreanScript = false) => {
+  recordingInitToken += 1;
+  abortCurrentRecording = true;
+
   if (!keepKoreanScript) {
     koreanScript.value = "";
   }
@@ -486,10 +558,14 @@ const resetState = (keepKoreanScript = false) => {
 
   if (timerInterval) clearInterval(timerInterval);
   if (pollInterval) clearInterval(pollInterval);
+  wsFinalizeResolver = null;
+  isAwaitingFinalAfterEos = false;
+  if (audioRecorder && audioRecorder.state !== "inactive") {
+    try { audioRecorder.stop(); } catch (_) {}
+  }
   isRecording.value = false;
   if (currentAudio.value) { currentAudio.value.pause(); currentAudio.value = null; }
-  if (whisperSocket.value) { whisperSocket.value.close(); whisperSocket.value = null; }
-  if (audioContext) { audioContext.close().catch(()=>{}); audioContext = null; }
+  void cleanupRecordingResources();
 };
 
 const retryQuestion = () => {
