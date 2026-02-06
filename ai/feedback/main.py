@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 import websockets
+from websockets.exceptions import ConnectionClosed
 from prometheus_fastapi_instrumentator import Instrumentator
 
 load_dotenv()
@@ -57,6 +58,7 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 OPENAI_REALTIME_WS_URL = os.getenv("OPENAI_REALTIME_WS_URL", "wss://api.openai.com/v1/realtime")
 OPENAI_REALTIME_MODEL = os.getenv("OPENAI_REALTIME_MODEL", "gpt-4o-transcribe")
 OPENAI_REALTIME_LANGUAGE = os.getenv("OPENAI_REALTIME_LANGUAGE", "en")
+OPENAI_REALTIME_SAMPLE_RATE = int(os.getenv("OPENAI_REALTIME_SAMPLE_RATE", "24000"))
 
 
 class AnalysisRequest(BaseModel):
@@ -251,6 +253,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
     await websocket.accept()
     print("[WS] Client Connected (Realtime STT)")
+    print(f"[Realtime STT] model={OPENAI_REALTIME_MODEL}, language={OPENAI_REALTIME_LANGUAGE}, sample_rate={OPENAI_REALTIME_SAMPLE_RATE}")
 
     realtime_url = f"{OPENAI_REALTIME_WS_URL}?intent=transcription"
     openai_headers = {
@@ -267,9 +270,8 @@ async def websocket_endpoint(websocket: WebSocket):
             ping_timeout=20,
         ) as openai_ws:
             await openai_ws.send(json.dumps({
-                "type": "session.update",
+                "type": "transcription_session.update",
                 "session": {
-                    "type": "transcription",
                     "input_audio_format": "pcm16",
                     "input_audio_transcription": {
                         "model": OPENAI_REALTIME_MODEL,
@@ -295,6 +297,7 @@ async def websocket_endpoint(websocket: WebSocket):
                             msg = {"type": event["text"]}
 
                         if msg.get("type") == "end_of_stream":
+                            print("[Realtime STT] end_of_stream -> commit")
                             await openai_ws.send(json.dumps({"type": "input_audio_buffer.commit"}))
                         continue
 
@@ -319,6 +322,15 @@ async def websocket_endpoint(websocket: WebSocket):
                         continue
 
                     event_type = message.get("type")
+                    if event_type in {
+                        "transcription_session.created",
+                        "transcription_session.updated",
+                        "input_audio_buffer.speech_started",
+                        "input_audio_buffer.speech_stopped",
+                        "input_audio_buffer.committed",
+                    }:
+                        print(f"[Realtime STT Event] {event_type}")
+
                     if event_type == "conversation.item.input_audio_transcription.delta":
                         delta = (message.get("delta") or "").strip()
                         if delta:
@@ -330,9 +342,17 @@ async def websocket_endpoint(websocket: WebSocket):
                             await websocket.send_json({"type": "final", "text": transcript})
                     elif event_type == "conversation.item.input_audio_transcription.failed":
                         error_detail = message.get("error", {})
+                        print(f"[Realtime STT Failed] {error_detail}")
                         await websocket.send_json({
                             "type": "error",
                             "message": error_detail.get("message", "transcription failed"),
+                        })
+                    elif event_type == "error":
+                        err = message.get("error", {})
+                        print(f"[Realtime STT Error Event] {err}")
+                        await websocket.send_json({
+                            "type": "error",
+                            "message": err.get("message", "realtime error"),
                         })
 
             producer_task = asyncio.create_task(browser_to_openai())
@@ -353,6 +373,8 @@ async def websocket_endpoint(websocket: WebSocket):
 
     except WebSocketDisconnect:
         print("[WS] Client Disconnected")
+    except ConnectionClosed as e:
+        print(f"[Realtime STT] OpenAI WS closed code={e.code} reason={e.reason}")
     except Exception as e:
         print(f"[Realtime STT] Error: {e}")
 
