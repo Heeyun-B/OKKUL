@@ -55,11 +55,11 @@ const updateSttDisplay = () => {
   const part1 = whisperTranscript.value.trim();
   const part2 = tempTranscript.value.trim();
   const part3 = interimTranscript.value.trim();
-  
+
   let combined = part1;
   if (part2) combined += (combined ? " " : "") + part2;
   if (part3) combined += (combined ? " " : "") + part3;
-  
+
   sttResult.value = combined;
   finalTranscriptAccumulated.value = (part1 + " " + part2).trim() + " ";
 };
@@ -118,14 +118,18 @@ const isTopicExpanded = ref(false);
 const localTopics = ref([]); // Props or Mock topics
 
 // 주제 선택 핸들러
-const selectTopic = (topicId) => {
+const selectTopic = async (topicId) => {
+  if (currentTopic.value === topicId) {
+    isTopicExpanded.value = false;
+    return;
+  }
+
   currentTopic.value = topicId;
   emit("topic-changed", topicId);
+  isTopicExpanded.value = false;
 
-  // 0.5초 후 자동으로 접기
-  setTimeout(() => {
-    isTopicExpanded.value = false;
-  }, 50);
+  // 새로운 주제로 연습 세션 및 문제 다시 로드
+  await loadPractice(topicId);
 };
 
 // 표시할 주제 목록 (정렬 변경 없음, 12개씩 페이징)
@@ -190,13 +194,13 @@ const currentAudio = ref(null); // 현재 재생 중인 오디오 추적
 
 // 오디오 재생 (question_bank의 audio_url)
 const playQuestionAudio = () => {
-  if (currentQuestion.value?.audio_url) {
+  if (currentQuestion.value && currentQuestion.value.audio_url) {
     // 이전 오디오가 재생 중이면 정지
     if (currentAudio.value) {
       currentAudio.value.pause();
       currentAudio.value.currentTime = 0;
     }
-    
+
     // 새 오디오 재생
     currentAudio.value = new Audio(currentQuestion.value.audio_url);
     currentAudio.value.play().catch((e) => console.error("오디오 재생 실패:", e));
@@ -277,11 +281,11 @@ const initRecognition = () => {
         currentInterim += event.results[i][0].transcript;
       }
     }
-    
+
     // Web Speech Final 결과를 임시 버퍼에 추가 (Whisper가 오면 대체됨)
     tempTranscript.value += newFinal;
     interimTranscript.value = currentInterim;
-    
+
     updateSttDisplay();
   };
   recognition.onerror = () => {
@@ -314,25 +318,25 @@ const initAudioRecording = async () => {
         const data = JSON.parse(event.data);
         if (data.type === 'full' && data.text) {
           console.log("[WS] Whisper Result:", data.text);
-          
+
           // Auto-Replace Logic:
           // 1. Whisper 결과가 도착하면 즉시 확정 텍스트에 추가
           whisperTranscript.value += data.text + " ";
-          
+
           // 2. 현재 쌓여있는 Web Speech 임시 버퍼(tempString)를 비움
           //    (Whisper가 해당 구간을 대체했다고 가정)
           //    주의: 사용자가 말을 계속 하고 있다면 tempTranscript에 다음 문장이 일부 들어있을 수 있음.
           //    하지만 VAD(Silence) 기반 트리거이므로, 문장이 끝난 시점일 가능성이 높음.
           //    더 정교하게 하려면 snapshotLen을 쓰지만, 자동 모드에서는 즉시 비우는게 자연스러움.
-          tempTranscript.value = ""; 
-          
+          tempTranscript.value = "";
+
           updateSttDisplay();
         }
       } catch (e) {
         console.error("[WS] Message Parse Error", e);
       }
     };
-    
+
     // 상세 로그를 위한 onclose 추가
     whisperSocket.value.onclose = (event) => {
       console.log(`[WS] Closed: Code=${event.code}, Reason=${event.reason}, Clean=${event.wasClean}`);
@@ -349,12 +353,12 @@ const initAudioRecording = async () => {
     // 2. AudioContext로 Raw PCM 추출 및 전송
     audioContext = new (window.AudioContext || window.webkitAudioContext)();
     audioSource = audioContext.createMediaStreamSource(stream);
-    
+
     // AudioWorklet 추가
     try {
       await audioContext.audioWorklet.addModule('/audio-processor.js');
       const audioWorkletNode = new AudioWorkletNode(audioContext, 'audio-processor');
-      
+
       audioWorkletNode.port.onmessage = (event) => {
         if (whisperSocket.value && whisperSocket.value.readyState === WebSocket.OPEN) {
           const inputData = event.data;
@@ -366,9 +370,9 @@ const initAudioRecording = async () => {
 
       audioSource.connect(audioWorkletNode);
       audioWorkletNode.connect(audioContext.destination); // 파이프라인 유지용
-      
+
       // Cleanup을 위해 레퍼런스 저장 (기존 audioProcessor 변수 재활용 또는 새로운 변수 사용)
-      audioProcessor = audioWorkletNode; 
+      audioProcessor = audioWorkletNode;
     } catch (err) {
       console.error("AudioWorklet 로드 실패:", err);
       // Fallback or Alert
@@ -394,7 +398,7 @@ const initAudioRecording = async () => {
       const duration = await getDuration(blob);
       recordedDuration.value = Math.round(duration);
       console.log("녹음 완료:", { size: blob.size, duration: recordedDuration.value, type: blob.type });
-      
+
       // Cleanup WebSocket & AudioContext
       if (whisperSocket.value) {
           whisperSocket.value.close();
@@ -436,12 +440,8 @@ const toggleRecording = async () => {
     recordedDuration.value = 0;
     sttResult.value = "";
     recordingTime.value = 0;
-    recordedBlob.value = null;
-    recordedDuration.value = 0;
-    sttResult.value = "";
-    recordingTime.value = 0;
     finalTranscriptAccumulated.value = "";
-    
+
     // STT 관련 변수 초기화 (중요: 이전 기록 삭제)
     whisperTranscript.value = "";
     tempTranscript.value = "";
@@ -494,17 +494,17 @@ const pollForFeedback = (practiceAnswerId) => {
 
         // 종합 피드백 매핑
         overallFeedback.value = [
-          { 
-            label: "주제 적합성", 
-            text: result.relevanceFeedback || "피드백 없음" 
+          {
+            label: "주제 적합성",
+            text: result.relevanceFeedback || "피드백 없음"
           },
-          { 
-            label: "논리성", 
-            text: result.logicFeedback || "피드백 없음" 
+          {
+            label: "논리성",
+            text: result.logicFeedback || "피드백 없음"
           },
-          { 
-            label: "유창성", 
-            text: result.fluencyFeedback || "피드백 없음" 
+          {
+            label: "유창성",
+            text: result.fluencyFeedback || "피드백 없음"
           },
         ];
         aiImprovedAnswer.value = result.aiImprovedAnswer || "";
@@ -530,7 +530,7 @@ const pollForFeedback = (practiceAnswerId) => {
 // ============================================
 // Whisper 결과 수락/거절 (Hybrid Choice) - REMOVED for Auto Mode
 // ============================================
-/* 
+/*
 const acceptWhisper = () => { ... }
 const rejectWhisper = () => { ... }
 */
@@ -623,12 +623,12 @@ const resetState = () => {
   recordedDuration.value = 0;
   recordingTime.value = 0;
   finalTranscriptAccumulated.value = "";
-  
+
   // Custom States 초기화
   whisperTranscript.value = "";
   tempTranscript.value = "";
   interimTranscript.value = "";
-  
+
   // 피드백 관련 데이터 초기화
   isAnalyzed.value = false;
   isAnalyzing.value = false;
@@ -647,13 +647,13 @@ const resetState = () => {
   if (timerInterval) clearInterval(timerInterval);
   if (pollInterval) clearInterval(pollInterval);
   isRecording.value = false;
-  
+
   // 오디오 정리
   if (currentAudio.value) {
     currentAudio.value.pause();
     currentAudio.value = null;
   }
-  
+
   if (whisperSocket.value) {
     whisperSocket.value.close();
     whisperSocket.value = null;
@@ -719,6 +719,59 @@ const getDynamicTypeId = (type, level) => {
   return null; // Should not be reached if logic is correct
 };
 
+const loadPractice = async (topicId) => {
+  resetState();
+  currentQuestionIndex.value = 0;
+  localQuestions.value = [];
+
+  const queryType = route.query.type;
+  const surveyId = Number(route.query.surveyId);
+  let surveyLevel = null;
+
+  if (surveyId) {
+    try {
+      const response = await surveysApi.getSurveyById(surveyId);
+      surveyLevel = response.data.level;
+    } catch (error) {
+      console.error("설문 정보 로드 실패:", error);
+    }
+  }
+
+  try {
+    const dynamicTypeId = getDynamicTypeId(queryType, surveyLevel);
+    if (!dynamicTypeId) {
+      throw new Error(`Invalid type or level. Could not determine typeId for type: ${queryType}, level: ${surveyLevel}`);
+    }
+
+    const startRes = await practicesApi.startPractice({
+      surveyId,
+      topicId: topicId,
+      typeId: dynamicTypeId,
+    });
+    practiceIdRef.value = startRes.data.practiceId;
+
+    const problemRes = await practicesApi.getPracticeProblem(practiceIdRef.value);
+
+    if (problemRes.data && problemRes.data.questions) {
+      localQuestions.value = problemRes.data.questions.map((q) => ({
+        question_id: q.questionId,
+        order: q.questionOrder,
+        question_text: q.questionText,
+        audio_url: q.audioUrl,
+      }));
+      console.log(`[PracticeQuestionView] 새로운 주제의 문제 로드 완료: 총 ${localQuestions.value.length}개`);
+    }
+  } catch (error) {
+    console.error("연습 문제 로드 실패:", error);
+    localQuestions.value = [{
+      question_id: 999,
+      order: 1,
+      question_text: "문제를 불러오는데 실패했습니다. 페이지를 새로고침 해주세요.",
+      audio_url: "",
+    }];
+  }
+};
+
 
 onMounted(async () => {
   // 1. 라우터 쿼리 파라미터 확인
@@ -742,7 +795,7 @@ onMounted(async () => {
         return;
       }
       // 가상의 토픽 ID 할당
-      if (!queryTopicId) queryTopicId = 101; 
+      if (!queryTopicId) queryTopicId = 101;
     } catch (e) {
       console.error("설문 목록 자동 조회 실패:", e);
       alert("설문 정보를 불러올 수 없어 연습을 시작할 수 없습니다.");
@@ -775,62 +828,11 @@ onMounted(async () => {
     ];
   }
 
-  // 3. 연습 세션 시작 및 문제 불러오기
-  if (
-    !props.currentQuestionSet?.questions ||
-    props.currentQuestionSet.questions.length === 0
-  ) {
-    if (surveyId && queryType) {
-      try {
-        const dynamicTypeId = getDynamicTypeId(queryType, surveyLevel);
-        if (!dynamicTypeId) {
-          throw new Error(
-            `Invalid type or level. Could not determine typeId for type: ${queryType}, level: ${surveyLevel}`,
-          );
-        }
-
-        const startRes = await practicesApi.startPractice({
-          surveyId,
-          topicId: queryTopicId || 101, // TopicId가 없으면 101로 default (자기소개 유형)
-          typeId: dynamicTypeId,
-        });
-        practiceIdRef.value = startRes.data.practiceId;
-
-        const problemRes = await practicesApi.getPracticeProblem(
-          practiceIdRef.value,
-        );
-
-        if (problemRes.data && problemRes.data.questions) {
-          localQuestions.value = problemRes.data.questions.map((q) => ({
-            question_id: q.questionId,
-            order: q.questionOrder,
-            question_text: q.questionText,
-            audio_url: q.audioUrl,
-          }));
-          console.log(`[PracticeQuestionView] 문제 로드 완료: 총 ${localQuestions.value.length}개`);
-        }
-      } catch (error) {
-        console.error("연습 문제 로드 실패:", error);
-        localQuestions.value = [
-          {
-            question_id: 999,
-            order: 1,
-            question_text:
-              "문제를 불러오는데 실패했습니다. 페이지를 새로고침 해주세요.",
-            audio_url: "",
-          },
-        ];
-      }
-    }
-  }
-
-  // 4. 초기 주제 선택 강조
-  if (queryTopicId) {
-    currentTopic.value = Number(queryTopicId);
-  } else if (props.practiceSession.topic_id) {
-    currentTopic.value = Number(props.practiceSession.topic_id);
-  } else if (localTopics.value.length > 0) {
-    currentTopic.value = Number(localTopics.value[0].topic_id);
+  // 3. 초기 주제 선택 및 문제 로드
+  const initialTopicId = queryTopicId || props.practiceSession.topic_id || localTopics.value[0]?.topic_id;
+  if (initialTopicId) {
+    currentTopic.value = Number(initialTopicId);
+    await loadPractice(currentTopic.value);
   }
 });
 
@@ -841,7 +843,7 @@ onBeforeUnmount(() => {
   if (audioRecorder && audioRecorder.state === "recording") {
     audioRecorder.stop();
   }
-  
+
   // 페이지 이동 시 오디오 즉시 중지
   if (currentAudio.value) {
     currentAudio.value.pause();
@@ -947,9 +949,9 @@ onBeforeUnmount(() => {
           <div v-if="recordedDuration > 0 && !isRecording" class="recording-status">
             <span>녹음 완료 ({{ Math.floor(recordedDuration / 60) }}:{{ (recordedDuration % 60).toString().padStart(2, '0') }})</span>
           </div>
-          <button 
-            class="analyze-btn" 
-            @click="analyze" 
+          <button
+            class="analyze-btn"
+            @click="analyze"
             :disabled="isAnalyzing || !recordedBlob || isRecording"
           >
             {{ isAnalyzing ? '분석 중...' : 'AI 분석하기' }}
@@ -1069,7 +1071,7 @@ onBeforeUnmount(() => {
                 <p class="bubble-text">잠시만 기다려주세요, 답변을 분석하고 있습니다!</p>
               </div>
             </div>
-            
+
             <div
               v-for="(feedback, index) in overallFeedback"
               :key="index"
@@ -1089,12 +1091,12 @@ onBeforeUnmount(() => {
             <span class="material-icons">refresh</span>
             다시 답변하기
           </button>
-          
+
           <button v-if="!isLastQuestion" class="action-btn primary" @click="nextQuestion">
             다음 문제로 이동
             <span class="material-icons">arrow_forward</span>
           </button>
-          
+
           <button v-else class="action-btn primary" @click="completePractice">
             연습 종료하기
             <span class="material-icons">check</span>
@@ -1277,7 +1279,7 @@ onBeforeUnmount(() => {
 .topic-grid {
   display: grid;
   /* 한 줄에 6개씩 배치 */
-  grid-template-columns: repeat(6, 1fr); 
+  grid-template-columns: repeat(6, 1fr);
   gap: 12px;
   /* Animation - Collapsed State */
   max-height: 0;
@@ -1628,16 +1630,16 @@ textarea::placeholder {
   text-transform: none; /* 한글이므로 필요 없음 */
 }
 
-.badge.orig { 
-  background: #FFF5F5; 
-  color: #E03131; 
+.badge.orig {
+  background: #FFF5F5;
+  color: #E03131;
   border: 1px solid #FFA8A8;
   border-radius: 8px;
 }
 
-.badge.impr { 
-  background: #EBFBEE; 
-  color: #2F9E44; 
+.badge.impr {
+  background: #EBFBEE;
+  color: #2F9E44;
   border: 1px solid #96F2A7;
   border-radius: 8px;
 }
