@@ -29,6 +29,7 @@ const whisperSocket = ref(null);
 let audioContext = null;
 let audioProcessor = null;
 let audioSource = null;
+let wsFinalizeResolver = null;
 
 // ============================================
 // 2. 복사 기능 관련 상태
