@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onMounted, inject, computed } from "vue";
-import { useRouter } from "vue-router";
+import { useRouter, onBeforeRouteLeave } from "vue-router";
 import SurveySelectModal from "@/components/common/SurveySelectModal.vue";
 import { surveysApi, examApi } from "@/api";
 import { useSurveyStore } from "@/stores/survey";
@@ -66,6 +66,7 @@ const startNewExam = () => {
 
 const resumeExam = () => {
   if (incompleteExam.value) {
+    showResumeModal.value = false; // 네비게이션 가드 통과를 위해 모달 먼저 닫기
     router.push({
       path: "/exam/question",
       query: {
@@ -84,10 +85,12 @@ const discardExam = () => {
 };
 
 const startNewSurvey = () => {
+  showSurveySelectModal.value = false;
   router.push({ path: "/survey", query: { from: "exam" } });
 };
 
 const useSelectedSurvey = (surveyId) => {
+  showSurveySelectModal.value = false;
   router.push({
     path: "/exam/setup",
     query: { surveyId: surveyId },
@@ -98,6 +101,8 @@ const useRecommendedSurvey = (surveyData) => {
   console.log('[ExamView] Using recommended survey:', surveyData);
   // Store에 추천 설문 데이터 저장
   surveyStore.setSurveyData(surveyData);
+  
+  showSurveySelectModal.value = false;
   // 레벨 선택 페이지로 이동 (시험 모드)
   router.push({ 
     path: '/survey/level', 
@@ -109,6 +114,16 @@ const useRecommendedSurvey = (surveyData) => {
 
 onMounted(async () => {
   await fetchExistingSurveys();
+});
+
+// 뒤로가기 방지 (모달이 켜져있을 때)
+onBeforeRouteLeave((to, from, next) => {
+  if (showResumeModal.value || showSurveySelectModal.value) {
+    // 모달이 켜져있으면 이동을 막음
+    next(false);
+  } else {
+    next();
+  }
 });
 </script>
 
