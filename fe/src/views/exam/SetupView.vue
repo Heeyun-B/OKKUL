@@ -18,8 +18,26 @@ const isLoading = ref(false)
 const isNoiseDetectionEnabled = ref(false) // 실시간 소음 모드 상태
 
 const audio = new Audio('https://audio-dataset.minio.okkul.site/opic_audio_all/okkul.mp3')
+const playbackAudio = ref(null)
+
+const stopTestAudio = () => {
+  if (isPlaying.value) {
+    audio.pause()
+    audio.currentTime = 0
+    isPlaying.value = false
+  }
+}
+
+const stopPlaybackAudio = () => {
+  if (playbackAudio.value) {
+    playbackAudio.value.pause()
+    playbackAudio.value.currentTime = 0
+  }
+}
 
 const togglePlay = () => {
+  stopPlaybackAudio() // 녹음 재생 중이면 중지
+
   if (isPlaying.value) {
     audio.pause()
     audio.currentTime = 0
@@ -36,6 +54,9 @@ const audioChunks = ref([])
 
 const startRec = async () => {
   try {
+    stopTestAudio()      // 테스트 음성 중지
+    stopPlaybackAudio()  // 녹음 재생 중지
+
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     mediaRecorder.value = new MediaRecorder(stream)
     audioChunks.value = []
@@ -77,8 +98,11 @@ const stopRec = () => {
 
 const playRecording = () => {
   if (recordedAudioUrl.value) {
-    const audio = new Audio(recordedAudioUrl.value)
-    audio.play()
+    stopTestAudio()
+    stopPlaybackAudio()
+    
+    playbackAudio.value = new Audio(recordedAudioUrl.value)
+    playbackAudio.value.play()
   }
 }
 
@@ -214,7 +238,10 @@ const startExam = async () => {
   }
 }
 
-onUnmounted(() => audio.pause())
+onUnmounted(() => {
+  audio.pause()
+  stopPlaybackAudio()
+})
 </script>
 
 <template>
@@ -242,7 +269,7 @@ onUnmounted(() => audio.pause())
       </nav>
       <div class="title-row">
         <h1 class="page-title">Device Setup</h1>
-        <div class="noise-toggle-container">
+        <!-- <div class="noise-toggle-container">
           <span class="toggle-label">실시간 소음 모드</span>
           <button 
             @click="isNoiseDetectionEnabled = !isNoiseDetectionEnabled" 
@@ -252,7 +279,7 @@ onUnmounted(() => audio.pause())
           >
             <span class="toggle-slider"></span>
           </button>
-        </div>
+        </div> -->
       </div>
     </header>
 

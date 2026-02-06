@@ -7,8 +7,10 @@ import numpy as np
 import io
 import wave
 from typing import List
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
@@ -26,13 +28,35 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    """
+    422 에러 발생 시 상세 로그를 출력하는 핸들러
+    """
+    body = await request.body()
+    try:
+        body_json = json.loads(body)
+        print(f"❌ [422 Error] Details: {exc.errors()}")
+        print(f"❌ [422 Error] Body Key Check: {list(body_json.keys()) if isinstance(body_json, dict) else 'Not a dict'}")
+        # 주의: 전체 Body를 찍으면 로그가 너무 길어질 수 있으므로, 필요시 주석 해제하여 사용
+        print(f"❌ [422 Error] Full Body: {body_json}")
+    except Exception:
+        print(f"❌ [422 Error] Body Raw: {body.decode('utf-8')}")
+        
+    return JSONResponse(
+        status_code=422,
+        content={"detail": exc.errors(), "body": str(body)},
+    )
+
 GMS_KEY = os.environ.get("GMS_KEY")
-GEMINI_URL = "https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+GEMINI_URL = "https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent"
 
-# Whisper용 OpenAI 클라이언트
-client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+# Whisper용 OpenAI 클라이언트 (Deprecated for GMS)
+# client = AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
-# --- Pydantic 모델 정의 ---
+# GMS Whisper Endpoint
+GMS_WHISPER_URL = "https://gms.ssafy.io/gmsapi/api.openai.com/v1/audio/transcriptions"
+
 
 class AnalysisRequest(BaseModel):
     question_text: str = Field(..., description="오픽 질문 텍스트", example="Tell me about your favorite park.")
@@ -211,7 +235,7 @@ app.include_router(total_router, prefix="/v1")
 
 async def transcribe_audio_async(audio_bytes):
     """
-    비동기 방식으로 OpenAI API를 호출하여 STT를 수행합니다.
+    비동기 방식으로 GMS API를 호출하여 STT를 수행합니다.
     """
     try:
         buffer = io.BytesIO()
@@ -226,16 +250,48 @@ async def transcribe_audio_async(audio_bytes):
         buffer.seek(0)
         start_time = time.time()
         
-        transcript = await client.audio.transcriptions.create(
-            model="whisper-1", 
-            file=buffer,
-            language="en"
-        )
-        print(f"🚀 [Whisper] OpenAI 응답 완료 ({time.time() - start_time:.2f}s)")
-        return transcript.text
+        # --- 기존 OpenAI Library Code (Commented Out) ---
+        # transcript = await client.audio.transcriptions.create(
+        #     model="whisper-1", 
+        #     file=buffer,
+        #     language="en"
+        # )
+        # return transcript.text
+        # ------------------------------------------------
+
+        # --- GMS API Code (httpx) ---
+        headers = {
+            "Authorization": f"Bearer {GMS_KEY}",
+            # "Content-Type"은 httpx가 multipart/form-data로 자동 설정함
+        }
+        
+        files = {
+            "file": ("audio.wav", buffer, "audio/wav")
+        }
+        
+        data = {
+            "model": "whisper-1",
+            "language": "en"
+        }
+
+        async with httpx.AsyncClient() as http_client:
+            response = await http_client.post(
+                GMS_WHISPER_URL, 
+                headers=headers, 
+                files=files, 
+                data=data,
+                timeout=30.0
+            )
+            
+            if response.status_code == 200:
+                print(f"🚀 [Whisper] GMS 응답 완료 ({time.time() - start_time:.2f}s)")
+                return response.json().get("text", "")
+            else:
+                print(f"❌ [Whisper] GMS API Error: {response.status_code} - {response.text}")
+                return None
 
     except Exception as e:
-        print(f"❌ [Whisper] OpenAI API Error: {e}")
+        print(f"❌ [Whisper] Error: {e}")
         return None
 
 @app.websocket("/ws/transcribe")
@@ -248,8 +304,9 @@ async def websocket_endpoint(websocket: WebSocket):
     is_speaking = False
     
     # VAD 파라미터
-    SILENCE_THRESHOLD = 0.05
-    SILENCE_DURATION = 1.0
+    SILENCE_THRESHOLD = 0.8
+    print(f"🔧 [VAD Config] Threshold: {SILENCE_THRESHOLD} (Updated)")
+    SILENCE_DURATION = 1.08
     MIN_AUDIO_LENGTH = 16000 * 2 * 0.5 
 
     try:

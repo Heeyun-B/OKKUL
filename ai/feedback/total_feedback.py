@@ -1,8 +1,8 @@
 import os
 import json
-from typing import List
+from typing import List, Optional
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -21,14 +21,14 @@ GEMINI_URL = "https://gms.ssafy.io/gmsapi/generativelanguage.googleapis.com/v1be
 class ExamQuestionResult(BaseModel):
     """개별 문항 결과 (입력 데이터 형식)"""
     question_order: int = Field(..., description="문항 번호 (1~15)", example=1)
-    stt_script: str = Field(..., description="사용자 원본 발화 텍스트")
-    improved_answer: str = Field(..., description="AI 교정 모범 답안")
-    relevance_score: int = Field(..., description="질문 부합도 점수 (0-100)", example=85)
-    logic_score: int = Field(..., description="논리 전개 점수 (0-100)", example=80)
-    vocab_score: int = Field(..., description="어휘 사용 점수 (0-100)", example=75)
-    grammar_score: int = Field(..., description="문법 정확도 점수 (0-100)", example=70)
-    fluency_score: int = Field(..., description="발화 유창성 점수 (0-100)", example=90)
-    logic_feedback: str = Field(..., description="문항별 개별 피드백 내용")
+    stt_script: Optional[str] = Field("", description="사용자 원본 발화 텍스트")
+    improved_answer: Optional[str] = Field("", description="AI 교정 모범 답안")
+    relevance_score: Optional[int] = Field(0, description="질문 부합도 점수 (0-100)", example=85)
+    logic_score: Optional[int] = Field(0, description="논리 전개 점수 (0-100)", example=80)
+    vocab_score: Optional[int] = Field(0, description="어휘 사용 점수 (0-100)", example=75)
+    grammar_score: Optional[int] = Field(0, description="문법 정확도 점수 (0-100)", example=70)
+    fluency_score: Optional[int] = Field(0, description="발화 유창성 점수 (0-100)", example=90)
+    logic_feedback: Optional[str] = Field("", description="문항별 개별 피드백 내용")
 
 class ExamReportResponse(BaseModel):
     """최종 생성된 종합 리포트 응답 형식"""
