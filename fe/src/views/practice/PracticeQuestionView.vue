@@ -16,7 +16,7 @@ const practiceIdRef = ref(null);
 const activeSurveyId = ref(null);
 const activeSurveyLevel = ref(null);
 
-// [NEW] 스크롤 이동을 위한 Element Reference
+// 스크롤 이동을 위한 Element Reference
 const feedbackSectionRef = ref(null);
 
 // STT & Audio States
@@ -1047,7 +1047,7 @@ textarea::placeholder { color: var(--text-tertiary); font-style: italic; font-we
 .result-title::after { content: ''; position: absolute; bottom: 0; left: 0; width: 100%; height: 4px; background: var(--primary-color); border-radius: 2px; }
 
 .badge {
-  display: inline-flex; align-items: center; justify-content: center; padding: 4px 12px; border-radius: 10px; font-weight: 800; font-size: 0.75rem; border: 1.5px solid transparent; box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+  display: inline-flex; align-items: center; justify-content: center; padding: 4px 12px; border-radius: 10px; font-weight: 800; font-size: 0.75rem; border: 1.5px solid transparent; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-right: 8px; flex-shrink: 0;
 }
 .badge.orig { background: #FFF5F5; color: #E03131; border: 1px solid #FFA8A8; border-radius: 8px; }
 .badge.impr { background: #EBFBEE; color: #2F9E44; border: 1px solid #96F2A7; border-radius: 8px; }
@@ -1065,7 +1065,7 @@ textarea::placeholder { color: var(--text-tertiary); font-style: italic; font-we
 
 .report-box-inner { line-height: 1.8; font-size: 1.05rem; color: var(--text-primary); }
 .reason-icon { font-size: 1.1rem; color: var(--primary-color); vertical-align: middle; margin-right: 4px; }
-.sentence-row { margin-bottom: 8px; font-size: 0.95rem; line-height: 1.5; }
+.sentence-row { margin-bottom: 12px; font-size: 0.95rem; line-height: 1.5; display: flex; align-items: center; }
 .reason-text { font-size: 0.875rem; color: var(--text-tertiary); margin-top: 12px; padding-top: 12px; border-top: 1px dotted var(--border-primary); }
 .detail-item.selected-card { border-color: var(--primary-color); background: var(--bg-secondary); box-shadow: var(--shadow-md); transform: translateX(8px); }
 
@@ -1080,7 +1080,7 @@ textarea::placeholder { color: var(--text-tertiary); font-style: italic; font-we
 .overall-text { font-size: 1.05rem; line-height: 1.75; color: var(--text-primary); margin: 0; white-space: pre-wrap; font-weight: 500; }
 
 /* Okkul Speech Bubble */
-.okkul-feedback-container { display: flex; align-items: flex-start; gap: 16px; margin-top: 12px; }
+.okkul-feedback-container { display: flex; align-items: flex-start; gap: 16px; margin-top: 12px; margin-bottom: 24px; }
 .okkul-character { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; width: 80px; }
 .okkul-img { width: 60px; height: 60px; object-fit: contain; margin-bottom: 4px; }
 .okkul-name { font-size: 0.8rem; font-weight: 700; color: var(--text-secondary); }
