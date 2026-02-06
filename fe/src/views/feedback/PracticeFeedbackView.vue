@@ -10,6 +10,8 @@ const route = useRoute();
 // 피드백 데이터 상태
 const errorMessage = ref('');
 const allQuestions = ref([]); // 연습 세션의 모든 문항
+const practiceTypeName = ref('');
+const practiceTopicTitle = ref('');
 const selectedQuestionIndex = ref(0); // 현재 선택된 문항 인덱스
 const selectedAttemptIndex = ref(0); // 현재 선택된 시도 인덱스
 const selectedCorrectionIndex = ref(null);
@@ -114,6 +116,8 @@ const loadFeedback = async () => {
     }
 
     allQuestions.value = data.questions;
+    practiceTypeName.value = data.typeName || '';
+    practiceTopicTitle.value = data.topicTitle || '';
 
     // 2. 초기 문항 및 시도 설정
     if (questionId) {
@@ -169,6 +173,24 @@ const setQuestion = (index) => {
 const selectCorrection = (index) => {
   selectedCorrectionIndex.value = selectedCorrectionIndex.value === index ? null : index;
 };
+
+// 복사 기능 관련
+const showCopyToast = ref(false);
+const copiedStatus = ref({});
+
+const handleCopy = async (text, id) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    copiedStatus.value[id] = true;
+    showCopyToast.value = true;
+    setTimeout(() => {
+      copiedStatus.value[id] = false;
+      showCopyToast.value = false;
+    }, 1000);
+  } catch (err) {
+    console.error('복사 실패:', err);
+  }
+};
 </script>
 
 <template>
@@ -186,7 +208,13 @@ const selectCorrection = (index) => {
             목록으로
           </button>
         <div class="header-text-group">
-            <h1 class="feedback-title">{{ allQuestions[0]?.topicTitle || '연습 결과' }} 연습</h1>
+            <h1 class="feedback-title">
+              {{ 
+                (practiceTypeName === 'INTRO' || practiceTypeName === 'INTRODUCTION') 
+                ? '자기소개 연습' 
+                : (practiceTopicTitle ? practiceTopicTitle + ' 연습' : '연습 결과') 
+              }}
+            </h1>
           </div>
         </div>
 
@@ -224,7 +252,7 @@ const selectCorrection = (index) => {
           </div>
 
           <!-- 질문 텍스트 -->
-          <div class="question-display-card">
+          <div class="question-display-card selectable-text-area">
             <span class="q-badge">Q {{ selectedQuestionIndex + 1 }}</span>
             <p class="question-text">{{ currentQuestion.questionText }}</p>
           </div>
@@ -239,12 +267,15 @@ const selectCorrection = (index) => {
               <span class="material-icons">chevron_left</span>
             </button>
 
-            <div class="enhanced-section">
+            <div class="enhanced-section selectable-text-area">
                 <!-- 오꿀쌤 추천 답변 (상단 캐릭터 + 하단 100% 너비 말풍선) -->
                 <div class="okkul-feedback-container full-width-layout">
                   <div class="okkul-character-header">
                     <img :src="okkulSvg" alt="오꿀쌤" class="okkul-img-small" />
                     <span class="okkul-name">오꿀쌤의 교정 스크립트</span>
+                    <button @click="handleCopy(currentAttempt.feedback?.improvedAnswer, 'ai')" class="copy-btn mini" :class="{ copied: copiedStatus['ai'] }" title="복사하기">
+                      <span class="material-icons-outlined">{{ copiedStatus['ai'] ? 'check' : 'content_copy' }}</span>
+                    </button>
                   </div>
                   <div class="speech-bubble-full">
                     <p class="section-description"></p>
@@ -264,12 +295,25 @@ const selectCorrection = (index) => {
 
                 <!-- 원본 스크립트 비교 (100% 너비) -->
                 <div class="section-card original-card-full">
-                    <h3 class="subsection-title">내 원본 답변</h3>
+                    <div class="card-header-with-action">
+                      <h3 class="subsection-title">내 원본 답변</h3>
+                      <button @click="handleCopy(feedbackData.userEnglishScript, 'user')" class="copy-btn mini" :class="{ copied: copiedStatus['user'] }" title="복사하기">
+                        <span class="material-icons-outlined">{{ copiedStatus['user'] ? 'check' : 'content_copy' }}</span>
+                      </button>
+                    </div>
                     <div class="script-box original-script">
                       <p>{{ feedbackData.userEnglishScript }}</p>
                     </div>
                 </div>
             </div>
+
+            <!-- 복사 알림 토스트 -->
+            <Transition name="toast">
+              <div v-if="showCopyToast" class="copy-toast">
+                <span class="material-icons">check_circle</span>
+                클립보드에 복사되었습니다!
+              </div>
+            </Transition>
 
             <button 
               class="side-nav-btn next" 
@@ -288,7 +332,7 @@ const selectCorrection = (index) => {
             문법 및 어휘 교정
           </h2>
           
-          <div v-if="feedbackData.feedbackResult?.scriptCorrections?.length > 0" class="corrections-list">
+          <div v-if="feedbackData.feedbackResult?.scriptCorrections?.length > 0" class="corrections-list selectable-text-area">
             <div 
               v-for="(correction, index) in feedbackData.feedbackResult.scriptCorrections"
               :key="index"
@@ -329,7 +373,7 @@ const selectCorrection = (index) => {
               <img :src="okkulSvg" alt="오꿀쌤" class="okkul-img-small" />
               <span class="okkul-name">오꿀쌤의 종합 평가</span>
             </div>
-            <div class="speech-bubble-full">
+            <div class="speech-bubble-full selectable-text-area">
               <p class="bubble-text">{{ feedbackData.feedbackResult?.overallComment || '종합 평가가 아직 준비되지 않았습니다.' }}</p>
             </div>
           </div>
@@ -365,7 +409,7 @@ const selectCorrection = (index) => {
 .practice-feedback-page {
   min-height: 100vh;
   background: #FDFBF5; /* Soft beige background */
-  padding: 48px 24px;
+  padding: 40px 100px; /* Consolidated padding to accommodate arrows at -80px */
 }
 
 .feedback-container {
@@ -560,39 +604,51 @@ const selectCorrection = (index) => {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 24px;
+  width: 100%;
 }
 
 .side-nav-btn {
   position: absolute;
-  top: 40%;
+  top: 50%;
   transform: translateY(-50%);
   width: 56px;
   height: 56px;
   border-radius: 50%;
   border: none;
   background: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 8px 16px rgba(0,0,0,0.1);
+  box-shadow: 0 8px 24px rgba(0,0,0,0.12);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  z-index: 10;
-  transition: all 0.3s;
+  z-index: 100;
+  transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
 .side-nav-btn:hover {
   background: white;
-  transform: translateY(-50%) scale(1.1);
-  box-shadow: 0 12px 24px rgba(0,0,0,0.15);
+  transform: translateY(-50%) scale(1.15);
+  box-shadow: 0 12px 28px rgba(0,0,0,0.18);
 }
 
 .side-nav-btn.prev {
-  left: -28px; /* Reduced from -72px to avoid clipping */
+  left: -80px;
 }
 
 .side-nav-btn.next {
-  right: -28px; /* Reduced from -72px to avoid clipping */
+  right: -80px;
+}
+
+/* Responsiveness for arrows */
+@media (max-width: 1400px) {
+  .side-nav-btn.prev { left: -60px; }
+  .side-nav-btn.next { right: -60px; }
+}
+
+@media (max-width: 1300px) {
+  .side-nav-btn.prev { left: -40px; }
+  .side-nav-btn.next { right: -40px; }
+  .attempt-content-wrapper { padding: 0 20px; }
 }
 
 .side-nav-btn .material-icons {
@@ -602,11 +658,19 @@ const selectCorrection = (index) => {
 
 .feedback-main-content {
   width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.enhanced-section {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
 }
 
 /* 오꿀쌤 피드백 컨테이너 (100% 너비 레이아웃) */
 .okkul-feedback-container.full-width-layout {
-  display: block;
   width: 100%;
   margin-bottom: 24px;
 }
@@ -639,6 +703,9 @@ const selectCorrection = (index) => {
   width: 100%;
   box-shadow: var(--shadow-sm);
   position: relative;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
 }
 
 /* 말풍선 꼬리 (상단으로 변경) */
@@ -663,28 +730,148 @@ const selectCorrection = (index) => {
   margin: 0;
   white-space: pre-wrap;
   font-weight: 500;
+  flex: 1;
 }
 
 /* 카드공통 */
 .section-card {
-  background: #FFF9EB; /* Soft cream color */
+  background: #FFF9EB;
   border-radius: 20px;
   padding: 32px;
   box-shadow: var(--shadow-sm);
   border: 2px solid #F5EAD8;
   margin-bottom: 24px;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
 }
 
 /* 원본 답변 카드 (100% 너비 유지) */
 .original-card-full {
+  width: 100% !important;
+  box-sizing: border-box;
+}
+
+.overall-section {
   width: 100%;
+  margin-top: 48px;
 }
 
 .subsection-title {
   font-size: 1.15rem;
   font-weight: 800;
-  margin-bottom: 20px;
+  margin-bottom: 0;
   color: #8B7300;
+}
+
+.card-header-with-action {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.copy-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: white;
+  border: 1px solid #F5EAD8;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #8B7300;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.copy-btn:hover {
+  background: #FFF9EB;
+  border-color: #ffd700;
+  transform: translateY(-1px);
+}
+
+.copy-btn.copied {
+  border-color: #4ade80;
+  color: #16a34a;
+  background: #f0fdf4 !important;
+}
+
+.copy-btn.mini {
+  padding: 4px 8px;
+  background: transparent;
+  border: none;
+}
+
+.copy-btn.mini:hover {
+  background: rgba(255, 215, 0, 0.1);
+}
+
+.copy-btn.mini.copied {
+    background: #f0fdf4 !important;
+}
+
+/* 텍스트 선택 허용 개선 */
+.selectable-text-area {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+.selectable-text-area * {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+.selectable-text {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+/* 제목 등 보호가 필요한 요소 제외 */
+.selectable-text-area h1,
+.selectable-text-area h2,
+.selectable-text-area h3,
+.selectable-text-area .subsection-title,
+.selectable-text-area .q-badge,
+.selectable-text-area .copy-btn,
+.selectable-text-area .okkul-name {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+/* 복사 토스트 */
+.copy-toast {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(33, 37, 41, 0.9);
+  color: white;
+  padding: 12px 24px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  z-index: 2000;
+  box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+}
+
+.copy-toast .material-icons {
+  color: #4ade80;
+}
+
+.toast-enter-active,
+.toast-leave-active {
+  transition: all 0.3s ease;
+}
+
+.toast-enter-from,
+.toast-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 20px);
 }
 
 .script-box {
@@ -692,7 +879,8 @@ const selectCorrection = (index) => {
   border-radius: 12px;
   line-height: 1.8;
   font-size: 1.15rem;
-  background: #FFFFFF; /* White for content readability on cream card */
+  background: #FFFFFF;
+  flex: 1;
 }
 
 .enhanced-script {

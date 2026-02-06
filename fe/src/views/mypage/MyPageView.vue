@@ -294,7 +294,7 @@ onMounted(() => {
         <!-- 학습 통계 카드 -->
         <section class="card stats-section">
           <div class="section-header">
-            <h2>학습 통계</h2>
+            <h2>학습 요약</h2>
           </div>
           <div class="stats-grid">
             <div class="stat-item">
@@ -303,7 +303,7 @@ onMounted(() => {
               </div>
               <div class="stat-content">
                 <p class="stat-label">실전 모의고사</p>
-                <p class="stat-value">{{ learningStats.totalExams }}회</p>
+                <p class="stat-value"><span class="num-text">{{ learningStats.totalExams }}</span>회</p>
               </div>
             </div>
             <div class="stat-item">
@@ -312,7 +312,7 @@ onMounted(() => {
               </div>
               <div class="stat-content">
                 <p class="stat-label">유형별 연습</p>
-                <p class="stat-value">{{ learningStats.totalPractice }}회</p>
+                <p class="stat-value"><span class="num-text">{{ learningStats.totalPractice }}</span>회</p>
               </div>
             </div>
             <div class="stat-item">
@@ -321,7 +321,7 @@ onMounted(() => {
               </div>
               <div class="stat-content">
                 <p class="stat-label">학습 일수</p>
-                <p class="stat-value">{{ learningStats.studyDays }}일</p>
+                <p class="stat-value"><span class="num-text">{{ learningStats.studyDays }}</span>일</p>
               </div>
             </div>
             <div class="stat-item">
@@ -330,7 +330,7 @@ onMounted(() => {
               </div>
               <div class="stat-content">
                 <p class="stat-label">학습 시간</p>
-                <p class="stat-value">{{ Math.floor(learningStats.totalMinutes / 60) }}시간</p>
+                <p class="stat-value"><span class="num-text">{{ Math.floor(learningStats.totalMinutes / 60) }}</span>시간</p>
               </div>
             </div>
           </div>
@@ -720,7 +720,7 @@ onMounted(() => {
   box-shadow: 0 0 0 4px var(--primary-light);
 }
 
-/* 학습 통계 섹션 */
+/* 학습 통계 섹션 - Minimalist Typographic Style */
 .stats-section {
   grid-column: 2 / 3;
 }
@@ -733,33 +733,53 @@ onMounted(() => {
 
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  background: rgba(251, 192, 45, 0.12);
+  position: relative;
+  margin-top: 56px; /* 헤더와의 간격을 더 넓혀 내용을 밑으로 충분히 내림 */
+  margin-bottom: 12px;
 }
 
 .stat-item {
   display: flex;
-  flex-direction: column; /* 아이콘 위, 텍스트 아래 */
-  align-items: center;    /* 가로 중앙 정렬 */
-  justify-content: center; /* 세로 중앙 정렬 */
-  text-align: center;     /* 텍스트 중앙 정렬 */
-  gap: 10px;
-  padding: 32px 24px;
-  background: var(--bg-tertiary);
-  border-radius: 16px;
-  border: 1px solid #F1F5F9;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px 32px;
+  background: #FFFFFF;
+  position: relative;
+  min-height: 135px;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  cursor: default;
 }
 
 .stat-item:hover {
-  transform: none;
-  background: #FFFFFF;
-  box-shadow: 0 8px 16px rgba(0,0,0,0.06);
-  border-color: var(--primary-color);
+  background: #FFFFFF; /* 배경색 변화 제거 */
+}
+
+.stat-item::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 0;
+  height: 2px;
+  background: var(--honey-500);
+  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.stat-item:hover::after {
+  width: 100%;
 }
 
 .stat-icon {
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  opacity: 0.4;
   font-size: 2.5rem;
+  pointer-events: none;
 }
 
 .stat-icon.full-icon {
@@ -769,27 +789,38 @@ onMounted(() => {
 }
 
 .stat-icon .material-icons-outlined {
-  font-size: 3rem;
-  color: #F9A825;
+  font-size: 3.5rem;
+  color: var(--honey-600);
 }
 
 .stat-content {
   display: flex;
   flex-direction: column;
-  align-items: center; /* 텍스트 가로 중앙 정렬 */
-  gap: 4px;
+  align-items: flex-start;
+  gap: 8px;
+  z-index: 1;
 }
 
 .stat-label {
-  font-size: 0.875rem;
+  font-family: var(--font-heading);
+  font-size: 1.1rem;
   color: var(--text-secondary);
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .stat-value {
-  font-size: 1.5rem;
+  font-family: var(--font-heading);
+  font-size: 1.75rem;
   font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
   color: var(--text-primary);
+}
+
+.num-text {
+  color: var(--honey-600);
+  margin-right: 2px;
 }
 
 /* 학습 기록 */

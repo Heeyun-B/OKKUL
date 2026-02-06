@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onMounted, inject, computed } from "vue";
-import { useRouter } from "vue-router";
+import { useRouter, onBeforeRouteLeave } from "vue-router";
 import SurveySelectModal from "@/components/common/SurveySelectModal.vue";
 import { surveysApi, examApi } from "@/api";
 import { useSurveyStore } from "@/stores/survey";
@@ -66,6 +66,7 @@ const startNewExam = () => {
 
 const resumeExam = () => {
   if (incompleteExam.value) {
+    showResumeModal.value = false; // 네비게이션 가드 통과를 위해 모달 먼저 닫기
     router.push({
       path: "/exam/question",
       query: {
@@ -84,10 +85,12 @@ const discardExam = () => {
 };
 
 const startNewSurvey = () => {
+  showSurveySelectModal.value = false;
   router.push({ path: "/survey", query: { from: "exam" } });
 };
 
 const useSelectedSurvey = (surveyId) => {
+  showSurveySelectModal.value = false;
   router.push({
     path: "/exam/setup",
     query: { surveyId: surveyId },
@@ -98,6 +101,8 @@ const useRecommendedSurvey = (surveyData) => {
   console.log('[ExamView] Using recommended survey:', surveyData);
   // Store에 추천 설문 데이터 저장
   surveyStore.setSurveyData(surveyData);
+  
+  showSurveySelectModal.value = false;
   // 레벨 선택 페이지로 이동 (시험 모드)
   router.push({ 
     path: '/survey/level', 
@@ -109,6 +114,16 @@ const useRecommendedSurvey = (surveyData) => {
 
 onMounted(async () => {
   await fetchExistingSurveys();
+});
+
+// 뒤로가기 방지 (모달이 켜져있을 때)
+onBeforeRouteLeave((to, from, next) => {
+  if (showResumeModal.value || showSurveySelectModal.value) {
+    // 모달이 켜져있으면 이동을 막음
+    next(false);
+  } else {
+    next();
+  }
 });
 </script>
 
@@ -161,6 +176,9 @@ onMounted(async () => {
 
     <div v-if="showResumeModal" class="modal-overlay fade-in">
       <div class="modal-card resume-modal">
+        <button @click="showResumeModal = false" class="modal-close-btn">
+          <span class="material-icons">close</span>
+        </button>
         <div class="modal-header">
           <h3>진행 중인 시험이 있습니다</h3>
           <p class="subtitle-sm">이전에 진행하던 모의고사를 계속하시겠습니까?</p>
@@ -172,8 +190,8 @@ onMounted(async () => {
             <span class="value">{{ displayQuestionNumber }} 번</span>
           </div>
           <div class="info-row">
-            <span class="label">남은 시간</span>
-            <span class="value">{{ incompleteExam.remainingTime || "정보 없음" }}</span>
+            <span class="label">진행 시간</span>
+            <span class="value">{{ incompleteExam.elapsedTime || incompleteExam.remainingTime || "00:00" }}</span>
           </div>
         </div>
 
@@ -374,6 +392,7 @@ onMounted(async () => {
 }
 
 .modal-card {
+  position: relative;
   background: #FFF;
   border-radius: var(--radius-lg);
   max-width: 460px;
@@ -381,6 +400,28 @@ onMounted(async () => {
   box-shadow: 0 25px 50px rgba(0,0,0,0.2);
   padding: 40px;
   text-align: center;
+}
+
+.modal-close-btn {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  background: transparent;
+  border: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  z-index: 10;
+}
+
+.modal-close-btn:hover {
+  color: var(--text-main);
+  background: var(--bg-hover);
+  border-radius: 50%;
 }
 
 .modal-header h3 {
