@@ -172,8 +172,8 @@ onMounted(async () => {
             <span class="value">{{ displayQuestionNumber }} 번</span>
           </div>
           <div class="info-row">
-            <span class="label">남은 시간</span>
-            <span class="value">{{ incompleteExam.remainingTime || "정보 없음" }}</span>
+            <span class="label">진행 시간</span>
+            <span class="value">{{ incompleteExam.elapsedTime || incompleteExam.remainingTime || "00:00" }}</span>
           </div>
         </div>
 
