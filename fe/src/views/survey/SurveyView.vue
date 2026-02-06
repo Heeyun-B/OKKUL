@@ -369,6 +369,7 @@ const submitSurvey = () => {
     surveyStore.setSurveyData(payload);
 
     // 레벨 선택 페이지로 이동
+    isExiting.value = true;
     router.push({
       path: "/survey/level",
       query: { ...route.query },
