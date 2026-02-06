@@ -161,6 +161,9 @@ onMounted(async () => {
 
     <div v-if="showResumeModal" class="modal-overlay fade-in">
       <div class="modal-card resume-modal">
+        <button @click="showResumeModal = false" class="modal-close-btn">
+          <span class="material-icons">close</span>
+        </button>
         <div class="modal-header">
           <h3>진행 중인 시험이 있습니다</h3>
           <p class="subtitle-sm">이전에 진행하던 모의고사를 계속하시겠습니까?</p>
@@ -374,6 +377,7 @@ onMounted(async () => {
 }
 
 .modal-card {
+  position: relative;
   background: #FFF;
   border-radius: var(--radius-lg);
   max-width: 460px;
@@ -381,6 +385,28 @@ onMounted(async () => {
   box-shadow: 0 25px 50px rgba(0,0,0,0.2);
   padding: 40px;
   text-align: center;
+}
+
+.modal-close-btn {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  background: transparent;
+  border: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  z-index: 10;
+}
+
+.modal-close-btn:hover {
+  color: var(--text-main);
+  background: var(--bg-hover);
+  border-radius: 50%;
 }
 
 .modal-header h3 {
