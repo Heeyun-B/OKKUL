@@ -358,7 +358,7 @@ const startRecording = async () => {
     audioProcessor.onaudioprocess = (e) => {
       if (whisperSocket.value && whisperSocket.value.readyState === WebSocket.OPEN) {
         const inputData = e.inputBuffer.getChannelData(0);
-        const downsampled = downsampleBuffer(inputData, audioContext.sampleRate, 16000);
+        const downsampled = downsampleBuffer(inputData, audioContext.sampleRate, 24000);
         whisperSocket.value.send(downsampled);
       }
     };

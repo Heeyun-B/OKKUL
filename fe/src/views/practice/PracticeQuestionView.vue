@@ -296,7 +296,7 @@ const initAudioRecording = async () => {
       const audioWorkletNode = new AudioWorkletNode(audioContext, 'audio-processor');
       audioWorkletNode.port.onmessage = (event) => {
         if (whisperSocket.value && whisperSocket.value.readyState === WebSocket.OPEN) {
-          const downsampled = downsampleBuffer(event.data, audioContext.sampleRate, 16000);
+          const downsampled = downsampleBuffer(event.data, audioContext.sampleRate, 24000);
           whisperSocket.value.send(downsampled);
         }
       };
