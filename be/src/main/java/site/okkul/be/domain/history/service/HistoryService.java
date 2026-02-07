@@ -16,6 +16,7 @@ import site.okkul.be.domain.history.dto.*;
 import site.okkul.be.domain.practice.entity.Practice;
 import site.okkul.be.domain.practice.entity.PracticeAnswer;
 import site.okkul.be.domain.practice.entity.PracticeSentenceFeedback;
+import site.okkul.be.domain.practice.mapper.PracticeMapper;
 import site.okkul.be.domain.practice.repository.PracticeAnswerJpaRepository;
 import site.okkul.be.domain.practice.repository.PracticeJpaRepository;
 import site.okkul.be.global.exception.BusinessException;
@@ -32,6 +33,7 @@ public class HistoryService {
     private final ExamReportJpaRepository examReportJpaRepository;
     private final PracticeJpaRepository practiceRepository;
     private final PracticeAnswerJpaRepository practiceAnswerRepository;
+    private final PracticeMapper practiceMapper;
 
     public Page<ExamHistorySummary> getExamHistories(Long userId, Pageable pageable) {
 
@@ -115,17 +117,9 @@ public class HistoryService {
 
     public Page<PracticeHistorySummary> getPracticeHistories(Long userId, Pageable pageable) {
         // 사용자 ID로 Practice 목록 조회
-        Page<Practice> page = practiceRepository.findAllByUserId(userId, pageable);
-
+        Page<Practice> practices = practiceRepository.findAllByUserIdAndHasAnswers(userId, pageable);
         // Entity -> DTO 변환
-        return page.map(practice -> PracticeHistorySummary.builder()
-                .practiceId(practice.getPracticeId())
-                .startedAt(practice.getStartedAt())
-                .topicId(practice.getTopic().getId())
-                .topic(practice.getTopic().getTopicName())
-                .typeId(practice.getQuestionType().getId())
-                .typeName(practice.getQuestionType().getTypeCode())
-                .build());
+        return practices.map(practiceMapper::toPracticeSummaryResponse);
     }
 
     public PracticeHistoryDetailResponse getPracticeHistoryDetail(Long userId, Long practiceId) {

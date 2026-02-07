@@ -161,35 +161,41 @@ a {
   transform: scale(0.97);
 }
 
-/* Primary Button: Pastel Gradient */
+/* Primary Button: Pastel Glass Gradient */
 .btn-primary {
-  background: var(--primary-gradient);
+  background: rgba(253, 216, 53, 0.7); /* --honey-500 with transparency */
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   color: #3e2723;
   box-shadow: 0 4px 15px rgba(251, 191, 36, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.3);
 }
 
 .btn-primary:hover {
   transform: translateY(-2px);
+  background: rgba(251, 192, 45, 0.8); /* --honey-600 with transparency */
   box-shadow: 0 8px 20px rgba(251, 191, 36, 0.3);
 }
 
-/* Secondary Button: Subtle Surface */
+/* Secondary Button: Glass Surface */
 .btn-secondary {
-  background: white;
+  background: rgba(255, 255, 255, 0.6);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   color: var(--text-main);
-  border: 1px solid #e5e7eb;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
 }
 
 .dark-mode .btn-secondary {
-  background: #3d352e;
-  border-color: #6b5f52;
+  background: rgba(61, 53, 46, 0.6);
+  border-color: rgba(107, 95, 82, 0.4);
   color: white;
 }
 
 .btn-secondary:hover {
-  background: #fdfbf5;
-  border-color: #efe0c4;
+  background: rgba(255, 255, 255, 0.8);
+  border-color: rgba(239, 224, 196, 0.6);
 }
 
 /* Ghost Button */
