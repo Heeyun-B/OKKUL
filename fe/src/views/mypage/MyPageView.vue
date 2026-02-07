@@ -802,7 +802,7 @@ onMounted(() => {
 }
 
 .stat-icon .material-icons-outlined {
-  font-size: 3.5rem;
+  font-size: 2.5rem;
   color: var(--honey-600);
 }
 
@@ -816,7 +816,7 @@ onMounted(() => {
 
 .stat-label {
   font-family: var(--font-heading);
-  font-size: 1.1rem;
+  font-size: 1.2rem;
   color: var(--text-secondary);
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -824,7 +824,7 @@ onMounted(() => {
 
 .stat-value {
   font-family: var(--font-heading);
-  font-size: 1.75rem;
+  font-size: 2.1rem;
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;

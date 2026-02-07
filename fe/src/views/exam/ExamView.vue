@@ -329,21 +329,17 @@ onBeforeRouteLeave((to, from, next) => {
 .feature-card {
   flex: 1;
   min-width: 0;
-  background: #FFF;
-  border: 1px solid #F1F5F9;
+  background: rgba(255, 255, 255, 0.4);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 215, 0, 0.2);
   border-radius: var(--radius-lg);
-  padding: 28px 16px;
+  padding: 32px 20px;
   text-align: center;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 6px rgba(0,0,0,0.02);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.03);
   opacity: 0;
   animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.feature-card:hover {
-  transform: translateY(-8px);
-  box-shadow: 0 20px 40px rgba(0,0,0,0.08);
-  border-color: var(--honey-200);
+  cursor: default;
 }
 
 .feature-icon {

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { historyApi } from '@/api';
 
@@ -81,11 +81,22 @@ const formatDate = (dateString) => {
     return new Date(dateString).toLocaleDateString('ko-KR');
 };
 
+// 브라우저 뒤로가기 금지
+const handlePopState = () => {
+  window.history.pushState(null, '', window.location.href);
+};
+
 onMounted(() => {
   const category = route.query.category;
   if (category === 'EXAM' || category === 'PRACTICE') {
     selectCategory(category);
   }
+  window.history.pushState(null, '', window.location.href);
+  window.addEventListener('popstate', handlePopState);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('popstate', handlePopState);
 });
 
 const filteredHistory = computed(() => feedbackHistory.value);

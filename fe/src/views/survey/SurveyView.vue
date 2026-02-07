@@ -1323,34 +1323,36 @@ onBeforeRouteLeave((to, from, next) => {
 .nav-btn {
   padding: 12px 32px;
   border-radius: 12px;
-  border: none;
+  border: 1px solid rgba(255, 255, 255, 0.3);
   font-weight: 700;
   cursor: pointer;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   font-size: 0.95rem;
   min-width: 120px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
 .back-btn {
-  background: var(--bg-tertiary);
+  background: rgba(var(--bg-tertiary-rgb), 0.5) !important;
   color: var(--text-secondary);
 }
 
 .back-btn:hover:not(:disabled) {
-  background: #e2e8f0;
+  background: rgba(226, 232, 240, 0.8) !important;
   color: var(--text-primary);
 }
 
 .next-btn {
-  background: var(--primary-color);
+  background: rgba(253, 216, 53, 0.7) !important;
   color: #212529;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 4px 15px rgba(251, 191, 36, 0.1);
 }
 
 .next-btn:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: rgba(251, 192, 45, 0.8) !important;
   transform: translateY(-2px);
-  box-shadow: var(--shadow-md);
+  box-shadow: 0 8px 20px rgba(251, 191, 36, 0.2);
 }
 
 .next-btn:disabled,
