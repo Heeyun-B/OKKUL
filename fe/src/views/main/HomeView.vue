@@ -137,15 +137,15 @@ const handleCardClick = (path) => {
 
     <!-- 2. 로그인 상태: 기능 중심 대시보드 -->
     <div v-else class="dashboard-container">
-      <div class="dashboard-inner fade-in">
-        <div class="welcome-section">
+      <div class="dashboard-inner">
+        <div class="welcome-section fade-in">
           <h2 class="welcome-title">
             반가워요, <span class="user-name">{{ userName }}</span>님!
           </h2>
           <p class="welcome-desc">오늘도 즐겁게 영어 공부 시작해볼까요?</p>
         </div>
 
-        <div class="card-grid">
+        <div class="card-grid fade-in delay-1">
           <div 
             v-for="(card, index) in dashboardCards" 
             :key="index"
@@ -363,9 +363,9 @@ const handleCardClick = (path) => {
 .dashboard-container {
   display: flex;
   justify-content: center;
-  align-items: center;
-  min-height: calc(90vh - var(--header-height));
-  padding: 40px 20px;
+  align-items: flex-start;
+  min-height: calc(100vh - var(--header-height));
+  padding: 64px 24px;
   background: var(--bg-color);
   position: relative;
 }
@@ -476,11 +476,14 @@ const handleCardClick = (path) => {
 
 /* Animations */
 .fade-in {
-  animation: fadeIn 0.6s ease-out forwards;
+  opacity: 0;
+  animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+.delay-1 { animation-delay: 0.1s; }
+
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(10px); }
+  from { opacity: 0; transform: translateY(20px); }
   to { opacity: 1; transform: translateY(0); }
 }
 

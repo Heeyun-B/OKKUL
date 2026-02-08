@@ -218,8 +218,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="page-container">
-    <main class="page-content">
+  <div class="mypage-container">
+    <main class="page-content fade-in">
 
       <div class="mypage-grid">
         <!-- 프로필 카드 -->
@@ -420,10 +420,23 @@ onMounted(() => {
   background: var(--bg-color);
 }
 
+.mypage-container {
+  min-height: calc(100vh - var(--header-height));
+}
+
 .page-content {
   max-width: 1400px;
   margin: 0 auto;
-  padding: 32px 64px;
+  padding: 64px 64px 32px;
+}
+
+.fade-in {
+  animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @media (max-width: 1024px) {
@@ -789,7 +802,7 @@ onMounted(() => {
 }
 
 .stat-icon .material-icons-outlined {
-  font-size: 3.5rem;
+  font-size: 2.5rem;
   color: var(--honey-600);
 }
 
@@ -803,7 +816,7 @@ onMounted(() => {
 
 .stat-label {
   font-family: var(--font-heading);
-  font-size: 1.1rem;
+  font-size: 1.2rem;
   color: var(--text-secondary);
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -811,7 +824,7 @@ onMounted(() => {
 
 .stat-value {
   font-family: var(--font-heading);
-  font-size: 1.75rem;
+  font-size: 2.1rem;
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;
