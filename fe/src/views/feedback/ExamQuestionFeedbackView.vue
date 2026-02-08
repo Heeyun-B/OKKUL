@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { historyApi } from '@/api';
 import okkulSvg from '@/assets/images/okkul.svg';
@@ -13,8 +13,114 @@ const num = ref(route.query.num); // 리포트 회차 정보
 
 const detailData = ref(null);
 const isLoading = ref(true);
-const activeTab = ref('comprehensive'); // 'comprehensive' | 'individual'
-const selectedSentenceIndex = ref(null);
+const activeTab = ref('individual'); // 기본값을 'individual'로 변경하여 스크린샷과 맞춤
+const feedbackViewMode = ref('interactive');
+const selectedCorrectionIndex = ref(null);
+
+const hasUserAnswer = computed(() => {
+  return detailData.value?.sttScript && detailData.value.sttScript.trim().length > 0;
+});
+
+const interactiveImprovedScript = computed(() => {
+  const improvedScript = detailData.value?.improvedAnswer || '';
+
+  if (!hasUserAnswer.value || !detailData.value?.sentenceFeedbacks?.length) {
+    return improvedScript;
+  }
+
+  const corrections = detailData.value.sentenceFeedbacks;
+
+  const scriptTokens = [];
+  const regex = /[a-zA-Z0-9가-힣'-]+/g;
+  let match;
+  while ((match = regex.exec(improvedScript)) !== null) {
+    scriptTokens.push({
+      word: match[0].toLowerCase(),
+      start: match.index,
+      end: match.index + match[0].length
+    });
+  }
+
+  const matchedSegments = [];
+
+  corrections.forEach((correction, index) => {
+    let targetText = correction.correctedSegment ? correction.correctedSegment.trim() : '';
+    if (!targetText) return;
+
+    const targetTokens = targetText.match(/[a-zA-Z0-9가-힣'-]+/g);
+    if (!targetTokens || targetTokens.length === 0) return;
+
+    const targetWords = targetTokens.map(w => w.toLowerCase());
+
+    let foundStartIndex = -1;
+    let foundEndIndex = -1;
+
+    for (let i = 0; i <= scriptTokens.length - targetWords.length; i++) {
+      let isMatch = true;
+      for (let j = 0; j < targetWords.length; j++) {
+        if (scriptTokens[i + j].word !== targetWords[j]) {
+          isMatch = false;
+          break;
+        }
+      }
+
+      if (isMatch) {
+        foundStartIndex = scriptTokens[i].start;
+        foundEndIndex = scriptTokens[i + targetWords.length - 1].end;
+        break;
+      }
+    }
+
+    if (foundStartIndex !== -1) {
+      matchedSegments.push({
+        start: foundStartIndex,
+        end: foundEndIndex,
+        index: index,
+        content: improvedScript.substring(foundStartIndex, foundEndIndex)
+      });
+    }
+  });
+
+  matchedSegments.sort((a, b) => a.start - b.start);
+
+  const finalHtmlSegments = [];
+  let currentPos = 0;
+
+  matchedSegments.forEach((seg) => {
+    if (seg.start < currentPos) return;
+
+    if (seg.start > currentPos) {
+      finalHtmlSegments.push(improvedScript.substring(currentPos, seg.start));
+    }
+    const isSelected = seg.index === selectedCorrectionIndex.value;
+    const className = `clickable-correction ${isSelected ? 'selected' : ''}`;
+    finalHtmlSegments.push(`<span class="${className}" data-index="${seg.index}">${seg.content}</span>`);
+    currentPos = seg.end;
+  });
+
+  if (currentPos < improvedScript.length) {
+    finalHtmlSegments.push(improvedScript.substring(currentPos));
+  }
+
+  return finalHtmlSegments.join('');
+});
+
+const highlightedUserScript = computed(() => {
+  const userScript = detailData.value?.sttScript || '';
+  const selectedOriginalSegment = selectedCorrection.value?.targetSegment;
+
+  if (!userScript || !selectedOriginalSegment) return userScript || '';
+
+  const className = 'highlighted-original';
+  const escapedSegment = selectedOriginalSegment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = new RegExp(escapedSegment, 'g');
+  return userScript.replace(regex, `<span class="${className}">${selectedOriginalSegment}</span>`);
+});
+
+const selectedCorrection = computed(() => {
+  if (selectedCorrectionIndex.value === null) return null;
+  return detailData.value?.sentenceFeedbacks[selectedCorrectionIndex.value] || null;
+});
 
 // 데이터 로드
 const loadDetail = async () => {
@@ -30,47 +136,48 @@ const loadDetail = async () => {
     detailData.value = response.data;
   } catch (err) {
     console.error('문항 상세 조회 실패:', err);
-    alert('상세 정보를 불러오지 못했습니다.');
-    router.back();
+    // 에러 시에도 빈 상태로 유지하여 템플릿의 empty-screen이나 no-answer-guide가 작동하도록 함
+    detailData.value = null;
   } finally {
     isLoading.value = false;
   }
 };
 
+// 브라우저 뒤로가기 금지
+const handlePopState = () => {
+  window.history.pushState(null, '', window.location.href);
+};
+
 onMounted(() => {
+  window.scrollTo(0, 0);
+  window.history.pushState(null, '', window.location.href);
+  window.addEventListener('popstate', handlePopState);
   loadDetail();
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('popstate', handlePopState);
 });
 
 // 하이라이트 처리를 위한 스크립트 파싱 (교정된 답변 기준)
 const highlightedWords = computed(() => {
   if (!detailData.value?.improvedAnswer) return [];
   
-  // 간단한 화이트스페이스 기반 파싱 (실제론 문장 단위 피드백과 매칭 필요)
-  // 여기서는 단순히 모든 단어를 객체화하여 반환
   return detailData.value.improvedAnswer.split(/\s+/).map(word => ({
     text: word,
-    highlighted: false // 전체 교정 스크립트이므로 개별 하이라이트 로직은 문장 단위로 처리
+    highlighted: false
   }));
 });
 
-// 문장별 피드백 매핑
-const sentenceFeedbacks = computed(() => {
-  return detailData.value?.sentenceFeedbacks || [];
-});
-
-const selectSentence = (index) => {
-  selectedSentenceIndex.value = index;
-};
-
-const goBack = () => {
-  router.push({ path: '/exam/feedback', query: { examId: examId.value, num: num.value } });
-};
-
 // 복사 기능 관련
 const showCopyToast = ref(false);
-const copiedStatus = ref({}); // { [id]: boolean }
+const copiedStatus = ref({
+  user: false,
+  ai: false
+});
 
 const handleCopy = async (text, id) => {
+  if (!text) return;
   try {
     await navigator.clipboard.writeText(text);
     copiedStatus.value[id] = true;
@@ -79,10 +186,76 @@ const handleCopy = async (text, id) => {
     setTimeout(() => {
       copiedStatus.value[id] = false;
       showCopyToast.value = false;
-    }, 2000);
+    }, 1000);
   } catch (err) {
     console.error('복사 실패:', err);
   }
+};
+
+// 문장별 피드백 매핑
+const sentenceFeedbacks = computed(() => {
+  return detailData.value?.sentenceFeedbacks || [];
+});
+
+const selectSentence = (index, source = 'unknown') => {
+  if (!hasUserAnswer.value) return;
+
+  const isDeselecting = selectedCorrectionIndex.value === index;
+  selectedCorrectionIndex.value = isDeselecting ? null : index;
+
+  nextTick(() => {
+    if (!isDeselecting) {
+      // 하이라이트 선택 시 - 상세 카드로 스크롤
+      if (feedbackViewMode.value === 'interactive') {
+        const card = document.querySelector('.correction-detail-card');
+        if (card) {
+          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      } else if (feedbackViewMode.value === 'list') {
+        if (source === 'script') {
+          const listItem = document.querySelector(`.feedback-list-section .detail-item-card.selected`);
+          if (listItem) {
+            listItem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        } else if (source === 'list') {
+          const highlightedElement = document.querySelector(`.enhanced-script .clickable-correction.selected`);
+          if (highlightedElement) {
+            highlightedElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }
+      }
+    } else {
+      // 하이라이트 해제 시 - 스크립트의 해당 위치가 보이도록 스크롤
+      const targetElement = document.querySelector(`.enhanced-script .clickable-correction[data-index="${index}"]`);
+      if (targetElement) {
+        targetElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      } else {
+        const scriptCard = document.querySelector('.ai-card');
+        if (scriptCard) {
+          scriptCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    }
+  });
+};
+
+const handleScriptClick = (event) => {
+  if (!hasUserAnswer.value) return;
+
+  const target = event.target;
+  if (target.classList.contains('clickable-correction')) {
+    const index = parseInt(target.dataset.index, 10);
+    selectSentence(index, 'script');
+  }
+};
+
+const setFeedbackViewMode = (mode) => {
+  feedbackViewMode.value = mode;
+  selectedCorrectionIndex.value = null;
+};
+
+const goBack = () => {
+  router.push({ path: '/exam/feedback', query: { examId: examId.value, num: num.value } });
 };
 </script>
 
@@ -93,7 +266,7 @@ const handleCopy = async (text, id) => {
       <p>상세 피드백을 불러오는 중...</p>
     </div>
 
-    <div v-else-if="detailData" class="content-container">
+    <div v-else-if="detailData" class="content-container fade-in">
       <!-- 헤더 -->
       <header class="header">
         <button @click="goBack" class="back-btn">
@@ -103,141 +276,159 @@ const handleCopy = async (text, id) => {
         <h1 class="title">Question {{ questionOrder }} 상세 피드백</h1>
       </header>
 
-      <!-- 탭 메뉴 -->
-      <div class="tab-menu">
+      <!-- 탭 메뉴 (스크린샷 스타일) -->
+      <div class="tab-menu-underlined">
         <button 
-          class="tab-btn" 
-          :class="{ active: activeTab === 'comprehensive' }"
-          @click="activeTab = 'comprehensive'"
-        >
-          종합 피드백
-        </button>
-        <button 
-          class="tab-btn" 
+          class="tab-btn-underlined" 
           :class="{ active: activeTab === 'individual' }"
           @click="activeTab = 'individual'"
         >
-          문제 개별 피드백
+          <span class="material-icons-outlined">menu</span>
+          문장 개별 피드백
+        </button>
+        <button 
+          class="tab-btn-underlined" 
+          :class="{ active: activeTab === 'comprehensive' }"
+          @click="activeTab = 'comprehensive'"
+        >
+          <span class="material-icons-outlined">school</span>
+          종합 평가
         </button>
       </div>
 
       <!-- 탭 콘텐츠 -->
       <main class="tab-content">
-        <!-- 1. 종합 피드백 탭 -->
+        <!-- 1. 종합 평가 탭 -->
         <div v-if="activeTab === 'comprehensive'" class="comprehensive-tab">
-          <div class="answer-comparison selectable-text-area">
-            <div class="card answer-card">
-              <div class="card-header-with-action">
-                <h3 class="card-title">내 답변 (STT)</h3>
-                <button @click="handleCopy(detailData.sttScript, 'stt')" class="copy-btn" :class="{ copied: copiedStatus['stt'] }" title="복사하기">
-                  <span class="material-icons-outlined">{{ copiedStatus['stt'] ? 'check' : 'content_copy' }}</span>
-                  {{ copiedStatus['stt'] ? '복사됨' : '복사' }}
-                </button>
-              </div>
-              <div class="script-box user-answer">
-                {{ detailData.sttScript || '답변 데이터가 없습니다.' }}
-              </div>
+          <div class="okkul-feedback-container full-width-layout">
+            <div class="okkul-character-header">
+              <img :src="okkulSvg" alt="오꿀쌤" class="okkul-img-small" />
+              <span class="okkul-name">오꿀쌤의 종합 평가</span>
             </div>
-            <div class="card answer-card ai-card">
-              <div class="card-header-with-action">
-                <h3 class="card-title">오꿀쌤의 추천 답변</h3>
-                <button @click="handleCopy(detailData.improvedAnswer, 'ai')" class="copy-btn highlight" :class="{ copied: copiedStatus['ai'] }" title="복사하기">
-                  <span class="material-icons-outlined">{{ copiedStatus['ai'] ? 'check' : 'content_copy' }}</span>
-                  {{ copiedStatus['ai'] ? '복사됨' : '복사' }}
-                </button>
-              </div>
-              <div class="script-box ai-answer">
-                {{ detailData.improvedAnswer || '교정된 답변이 없습니다.' }}
-              </div>
-            </div>
-          </div>
 
-          <!-- 복사 알림 토스트 -->
-          <Transition name="toast">
-            <div v-if="showCopyToast" class="copy-toast">
-              <span class="material-icons">check_circle</span>
-              클립보드에 복사되었습니다!
-            </div>
-          </Transition>
-
-          <div class="card feedback-summary-card">
-            <h3 class="card-title">종합 피드백 내용</h3>
-            <div class="okkul-feedback selectable-text-area">
-              <img :src="okkulSvg" alt="Okkul" class="okkul-img" />
-              <div class="feedback-texts">
-                <template v-if="detailData.categoryFeedback">
-                  <div v-if="detailData.categoryFeedback.relevanceFeedback" class="feedback-item">
-                    <span class="label">주제 적합성</span>
-                    <p>{{ detailData.categoryFeedback.relevanceFeedback }}</p>
-                  </div>
-                  <div v-if="detailData.categoryFeedback.logicFeedback" class="feedback-item">
-                    <span class="label">논리성</span>
-                    <p>{{ detailData.categoryFeedback.logicFeedback }}</p>
-                  </div>
-                  <div v-if="detailData.categoryFeedback.fluencyFeedback" class="feedback-item">
-                    <span class="label">유창성</span>
-                    <p>{{ detailData.categoryFeedback.fluencyFeedback }}</p>
-                  </div>
-                </template>
-                <div v-else class="no-feedback">
-                    <p>상세 피드백 데이터가 없습니다.</p>
+            <div class="overall-cards-container">
+              <template v-if="detailData.categoryFeedback">
+                <div v-if="detailData.categoryFeedback.fluencyFeedback" class="section-card overall-card selectable-text-area">
+                  <h3 class="subsection-title">유창성</h3>
+                  <p class="bubble-text">{{ detailData.categoryFeedback.fluencyFeedback }}</p>
                 </div>
+                <div v-if="detailData.categoryFeedback.logicFeedback" class="section-card overall-card selectable-text-area">
+                  <h3 class="subsection-title">논리성</h3>
+                  <p class="bubble-text">{{ detailData.categoryFeedback.logicFeedback }}</p>
+                </div>
+                <div v-if="detailData.categoryFeedback.relevanceFeedback" class="section-card overall-card selectable-text-area">
+                  <h3 class="subsection-title">적합성</h3>
+                  <p class="bubble-text">{{ detailData.categoryFeedback.relevanceFeedback }}</p>
+                </div>
+              </template>
+              <div v-else class="speech-bubble-full selectable-text-area">
+                <p class="bubble-text">상세 피드백 데이터가 없습니다.</p>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- 2. 문제 개별 피드백 탭 -->
-        <div v-else class="individual-tab selectable-text-area">
-          <div class="card highlight-card">
-            <h3 class="card-title">문장별 교정 내용</h3>
-            <p class="guide-text">아래 교정 항목을 클릭하면 지문에서 해당 위치가 하이라이트됩니다.</p>
-            <div class="highlighted-script">
-              <template v-if="sentenceFeedbacks.length > 0">
-                <span 
-                  v-for="(fb, idx) in sentenceFeedbacks" 
-                  :key="idx"
-                  class="sentence-span"
-                  :class="{ 'is-highlighted': selectedSentenceIndex === idx }"
-                >
-                  {{ fb.correctedSegment }}
-                </span>
-              </template>
-              <p v-else class="no-data">교정된 문장 정보가 없습니다.</p>
+        <!-- 2. 문장 개별 피드백 탭 -->
+        <div v-else class="individual-tab selectable-text-area" key="individual-feedback">
+          <div class="enhanced-section-wrapper">
+            <div class="enhanced-section">
+              <!-- 내 원본 답변 카드 -->
+              <div class="card-clean original-card">
+                <div class="card-header-with-action">
+                  <div class="card-title-group">
+                    <h3 class="subsection-title">내 원본 답변</h3>
+                  </div>
+                  <div class="header-actions">
+                    <button @click="handleCopy(detailData.sttScript, 'user')" class="copy-btn mini" :class="{ copied: copiedStatus['user'] }" title="복사하기">
+                      <span class="material-icons-outlined">{{ copiedStatus['user'] ? 'check' : 'content_copy' }}</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="script-box-clean">
+                  <p v-if="hasUserAnswer" v-html="highlightedUserScript"></p>
+                  <p v-else class="empty-script-text">녹음된 영어 답변이 없습니다.</p>
+                </div>
+              </div>
+
+              <!-- 오꿀쌤 교정 스크립트 카드 -->
+              <div class="card-clean ai-card">
+                <div class="card-header-with-action">
+                  <div class="card-title-group">
+                    <h3 class="subsection-title">오꿀쌤의 교정 스크립트</h3>
+                    <span v-if="hasUserAnswer && feedbackViewMode === 'interactive'" class="guidance-text">빨간색 글씨로 강조된 부분을 누르면 상세 설명을 볼 수 있습니다.</span>
+                    <span v-else class="guidance-text placeholder">&nbsp;</span>
+                  </div>
+                  <div class="header-actions">
+                    <div v-if="hasUserAnswer" class="view-mode-toggle">
+                      <button @click="setFeedbackViewMode('interactive')" :class="{ active: feedbackViewMode === 'interactive' }">간단히</button>
+                      <button @click="setFeedbackViewMode('list')" :class="{ active: feedbackViewMode === 'list' }">전체</button>
+                    </div>
+                    <button @click="handleCopy(detailData.improvedAnswer, 'ai')" class="copy-btn mini" :class="{ copied: copiedStatus['ai'] }" title="복사하기">
+                      <span class="material-icons-outlined">{{ copiedStatus['ai'] ? 'check' : 'content_copy' }}</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="script-box-clean enhanced-script" :class="{ 'no-click': !hasUserAnswer }" v-html="interactiveImprovedScript" @click="handleScriptClick"></div>
+              </div>
             </div>
-          </div>
 
-          <div class="feedback-list-section">
-            <div 
-              v-for="(fb, idx) in sentenceFeedbacks"
-              :key="idx"
-              class="card detail-item-card clickable-item"
-              :class="{ 'selected': selectedSentenceIndex === idx }"
-              @click="selectSentence(idx)"
-            >
-              <div class="item-header">
-                <span class="number-badge">{{ idx + 1 }}</span>
-                <span class="item-title">교정 상세 #{{ idx + 1 }}</span>
-              </div>
-              
-              <div class="comparison-box">
-                <div class="comp-row">
-                  <span class="comp-label original-label">수정 전</span>
-                  <p class="original-text">{{ fb.targetSegment }}</p>
+            <!-- 하단 상세 영역 -->
+            <div v-if="hasUserAnswer">
+              <!-- 인터랙티브 상세 카드 -->
+              <div v-if="feedbackViewMode === 'interactive' && selectedCorrection" class="correction-detail-card">
+                <div class="correction-comparison">
+                  <div class="before">
+                    <span class="label">수정 전</span>
+                    <span class="text original">{{ selectedCorrection.targetSegment }}</span>
+                  </div>
+                  <span class="material-icons arrow">arrow_forward</span>
+                  <div class="after">
+                    <span class="label">수정 후</span>
+                    <span class="text corrected">{{ selectedCorrection.correctedSegment }}</span>
+                  </div>
                 </div>
-                <div class="comp-arrow">
-                  <span class="material-icons">arrow_downward</span>
-                </div>
-                <div class="comp-row">
-                  <span class="comp-label corrected-label">수정 후</span>
-                  <p class="corrected-text">{{ fb.correctedSegment }}</p>
+                <div class="correction-comment">
+                  <span class="material-icons">lightbulb</span>
+                  {{ selectedCorrection.comment }}
                 </div>
               </div>
 
-              <div class="feedback-reason-box">
-                <span class="material-icons info-icon">info</span>
-                <p class="feedback-reason">{{ fb.comment || '상세 피드백이 없습니다.' }}</p>
+              <!-- 전체 리스트 뷰 -->
+              <div v-if="feedbackViewMode === 'list'" class="corrections-section-list">
+                <div v-if="detailData.sentenceFeedbacks?.length > 0" class="corrections-list">
+                  <div 
+                    v-for="(fb, idx) in detailData.sentenceFeedbacks" 
+                    :key="idx" 
+                    class="correction-item" 
+                    :class="{ 'selected': selectedCorrectionIndex === idx }" 
+                    @click="selectSentence(idx, 'list')"
+                  >
+                    <div class="correction-number">{{ idx + 1 }}</div>
+                    <div class="correction-content">
+                      <div class="correction-comparison">
+                        <div class="before">
+                          <span class="label">수정 전</span>
+                          <span class="text original">{{ fb.targetSegment }}</span>
+                        </div>
+                        <span class="material-icons arrow">arrow_forward</span>
+                        <div class="after">
+                          <span class="label">수정 후</span>
+                          <span class="text corrected">{{ fb.correctedSegment }}</span>
+                        </div>
+                      </div>
+                      <div class="correction-comment">
+                        <span class="material-icons">lightbulb</span>
+                        {{ fb.comment }}
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
+            </div>
+
+            <div v-else class="no-answer-guide">
+              <span class="material-icons info-icon">info</span>
+              <p>답변 내용이 없어 문장별 교정 분석을 제공할 수 없습니다.</p>
             </div>
           </div>
         </div>
@@ -245,30 +436,43 @@ const handleCopy = async (text, id) => {
     </div>
 
     <!-- 에러/데이터 없음 상태 -->
-    <div v-else class="empty-screen">
-      <span class="material-icons">sentiment_dissatisfied</span>
-      <p>해당 문항에 대한 피드백 데이터를 불러올 수 없습니다.</p>
-      <p class="sub-text">AI 피드백 생성 중이거나 일시적인 오류일 수 있습니다.</p>
-      <button @click="goBack" class="back-link-btn">
-        목록으로 돌아가기
-      </button>
+    <div v-else class="empty-screen-glass">
+      <div class="glass-card error-card">
+        <span class="material-icons icon-large">info</span>
+        <h2>피드백 정보 없음</h2>
+        <p>답변이 제출되지 않았거나 분석 데이터가 존재하지 않습니다.</p>
+        <button @click="goBack" class="back-btn">
+          <span class="material-icons">arrow_back</span>
+          목록으로 돌아가기
+        </button>
+      </div>
     </div>
+
+    <!-- 복사 알림 토스트 -->
+    <Transition name="toast">
+      <div v-if="showCopyToast" class="copy-toast">
+        <span class="material-icons">check_circle</span>
+        클립보드에 복사되었습니다!
+      </div>
+    </Transition>
   </div>
 </template>
 
 <style scoped>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap');
+@import url('https://fonts.googleapis.com/icon?family=Material+Icons');
+
 .feedback-detail-page {
   min-height: 100vh;
-  background: var(--bg-primary);
-  padding: 40px 24px;
+  padding: 40px 100px;
+  background: #FDFBF5; /* PracticeFeedbackView와 통일된 배경색 */
 }
 
 .content-container {
-  max-width: 1100px;
+  max-width: 1200px;
   margin: 0 auto;
 }
 
-/* 헤더 */
 .header {
   display: flex;
   align-items: center;
@@ -277,158 +481,433 @@ const handleCopy = async (text, id) => {
 }
 
 .back-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 20px;
+  padding: 12px 20px;
   background: var(--bg-secondary);
   border: 1px solid var(--border-primary);
   border-radius: 12px;
   font-weight: 700;
-  color: var(--text-secondary);
   cursor: pointer;
   transition: all 0.2s;
+  color: var(--text-secondary);
 }
 
 .back-btn:hover {
   background: var(--bg-tertiary);
   color: var(--text-primary);
+  transform: translateY(-2px);
 }
 
 .title {
-  font-size: 2rem;
-  font-weight: 800;
+  font-size: 2.5rem;
+  font-weight: 900;
   color: var(--text-primary);
 }
 
-/* 탭 메뉴 */
-.tab-menu {
+/* 탭 메뉴 (하단 라인) */
+.tab-menu-underlined {
   display: flex;
-  gap: 4px;
-  margin-bottom: 24px;
-  background: #e2e8f0;
-  padding: 4px;
-  border-radius: 12px;
-  width: fit-content;
+  gap: 32px;
+  margin-bottom: 32px;
+  border-bottom: 1px solid #e2e8f0;
+  padding-left: 16px;
 }
 
-.tab-btn {
-  padding: 12px 24px;
+.tab-btn-underlined {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 4px;
   border: none;
   background: transparent;
-  border-radius: 8px;
   font-weight: 700;
-  color: var(--text-secondary);
+  font-size: 1rem;
+  color: #64748b;
   cursor: pointer;
+  position: relative;
   transition: all 0.2s;
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
 }
 
-.tab-btn.active {
-  background: #FFFFFF;
+.tab-btn-underlined:hover {
+  color: #334155;
+}
+
+.tab-btn-underlined.active {
   color: var(--primary-color);
-  box-shadow: var(--shadow-sm);
+  border-bottom-color: var(--primary-color);
 }
 
-.tab-btn.active[data-tab="comprehensive"] {
-  background: #00ff00; /* User design has green for this tab */
-  color: #000;
+.tab-btn-underlined .material-icons-outlined {
+  font-size: 1.25rem;
 }
 
-/* 위 색상은 사용자 디자인 스크린샷 참고하여 조정 가능 */
-.tab-btn:hover:not(.active) {
-  background: rgba(255, 255, 255, 0.5);
-}
-
-/* 카드 공통 */
-.card {
+/* 카드 및 레이아웃 (PracticeFeedbackView 스타일) */
+.card-clean {
   background: #FFFFFF;
   border-radius: 20px;
   padding: 32px;
-  border: var(--border-primary);
-  box-shadow: var(--shadow-md);
-  margin-bottom: 24px;
-}
-
-.card-title {
-  font-size: 1.25rem;
-  font-weight: 800;
+  border: 1px solid var(--border-primary);
+  box-shadow: var(--shadow-sm);
   margin-bottom: 0;
-  color: var(--text-primary);
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
 }
 
 .card-header-with-action {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   margin-bottom: 20px;
+}
+
+.card-title-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.subsection-title {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.guidance-text {
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+.guidance-text.placeholder {
+  visibility: hidden;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .copy-btn {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   padding: 6px 12px;
-  background: var(--bg-primary);
-  border: 1px solid var(--border-primary);
+  background: white;
+  border: 1px solid #F5EAD8;
   border-radius: 8px;
   font-size: 0.85rem;
   font-weight: 700;
-  color: var(--text-secondary);
+  color: #8B7300;
   cursor: pointer;
   transition: all 0.2s;
 }
 
 .copy-btn:hover {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
+  background: #FFF9EB;
+  border-color: #ffd700;
   transform: translateY(-1px);
-}
-
-.copy-btn.highlight {
-  border-color: var(--primary-color);
-  color: #8B7300;
 }
 
 .copy-btn.copied {
   border-color: #4ade80;
   color: #16a34a;
-  background: #f0fdf4;
+  background: #f0fdf4 !important;
 }
 
-.copy-btn .material-icons-outlined {
+.copy-btn.mini {
+  padding: 4px 8px;
+  background: transparent;
+  border: none;
+}
+
+.copy-btn.mini:hover {
+  background: rgba(255, 215, 0, 0.1);
+}
+
+.view-mode-toggle {
+  display: flex;
+  background-color: #e2e8f0;
+  border-radius: 12px;
+  padding: 4px;
+}
+
+.view-mode-toggle button {
+  padding: 6px 16px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+  color: #64748b;
+  transition: all 0.2s;
+}
+
+.view-mode-toggle button.active {
+  background: white;
+  color: #0f172a;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+}
+
+/* 스크립트 박스 */
+.script-box-clean {
+  padding: 24px;
+  border-radius: 12px;
+  line-height: 1.8;
+  font-size: 1.15rem;
+  background: #f8fafc;
+  flex: 1;
+  border: 1px solid #e2e8f0;
+  color: var(--text-primary);
+  min-height: 220px;
+}
+
+.enhanced-script :deep(.clickable-correction) {
+  background: transparent;
+  color: #E03131;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+  border-bottom: 1px dashed rgba(224, 49, 49, 0.3);
+}
+
+.enhanced-script :deep(.clickable-correction:hover) {
+  background: rgba(224, 49, 49, 0.05);
+}
+
+.enhanced-script :deep(.clickable-correction.selected) {
+  background: #FFF9C4;
+  color: #D32F2F;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+
+.original-script :deep(.highlighted-original) {
+  background: #FFD54F;
+  color: #BF360C;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+.enhanced-section {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  align-items: stretch;
+}
+
+.enhanced-section-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  animation: slideUpFade 0.4s ease forwards;
+}
+
+/* 상세 피드백 카드 */
+.correction-detail-card {
+  background: rgba(255, 255, 255, 0.8) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 2px solid var(--primary-color) !important;
+  border-radius: 20px;
+  padding: 24px;
+  margin-top: 16px;
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.1) !important;
+  animation: slideUpFade 0.4s ease forwards;
+}
+
+.correction-comparison {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.correction-comparison .label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-tertiary);
+  margin-right: 8px;
+}
+
+.correction-comparison .text {
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.correction-comparison .original { background: transparent; color: var(--text-secondary); text-decoration: none; }
+.correction-comparison .corrected { background: transparent; color: #16a34a; }
+
+.correction-comparison .arrow {
+  color: #94a3b8;
+  font-size: 20px;
+}
+
+.correction-comment {
+  display: flex;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 0.95rem;
+}
+
+/* 전체 리스트 뷰 스타일 */
+.corrections-section-list {
+  margin-top: 24px;
+}
+
+.correction-item {
+  display: flex;
+  gap: 24px;
+  background: #FFF;
+  border-radius: 20px;
+  padding: 24px;
+  border: 1px solid #e2e8f0;
+  margin-bottom: 16px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.correction-item:hover, .correction-item.selected {
+  border-color: var(--primary-color);
+  box-shadow: var(--shadow-md);
+}
+
+.correction-number {
+  width: 36px;
+  height: 36px;
+  background: var(--primary-color);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+/* 종합 평가 (PracticeFeedbackView 레이아웃 준수) */
+.okkul-feedback-container.full-width-layout {
+  width: 100%;
+  margin-bottom: 24px;
+}
+
+.okkul-character-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.okkul-img-small {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+
+.okkul-name {
   font-size: 1.1rem;
+  font-weight: 800;
+  color: #8B7300;
 }
 
-/* 텍스트 선택 허용 개선 */
-.selectable-text-area {
+.overall-cards-container {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+}
+
+.overall-card {
+  min-height: auto;
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-radius: 24px;
+  padding: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.05);
+}
+
+.overall-card .subsection-title {
+  margin-bottom: 12px;
+  color: #8B7300;
+  font-weight: 800;
+}
+
+.speech-bubble-full {
+  background: #FFF9EB;
+  border: 2px solid #F5EAD8;
+  border-radius: 20px;
+  padding: 32px;
+  width: 100%;
+  box-shadow: var(--shadow-sm);
+  position: relative;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+}
+
+.bubble-text {
+  font-size: 1.15rem;
+  line-height: 1.8;
+  color: #333;
+  margin: 0;
+  white-space: pre-wrap;
+  font-weight: 500;
+  flex: 1;
+}
+
+/* 가이드 및 유틸리티 */
+.no-answer-guide {
+  background: #f1f5f9;
+  border-radius: 16px;
+  padding: 32px;
+  text-align: center;
+  color: #64748b;
+  margin-top: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.info-icon {
+  font-size: 2rem;
+  color: var(--primary-color);
+}
+
+.empty-script-text {
+  color: #94a3b8;
+  font-style: italic;
+  font-size: 1rem;
+}
+
+.selectable-text-area, .selectable-text-area * {
   user-select: text !important;
   -webkit-user-select: text !important;
 }
 
-.selectable-text-area * {
-  user-select: text !important;
-  -webkit-user-select: text !important;
-}
-
-/* 기존 개별 클래스 유지 */
-.selectable-text {
-  user-select: text !important;
-  -webkit-user-select: text !important;
-}
-
-/* 제목 등 보호가 필요한 요소 제외 */
 .selectable-text-area h1,
 .selectable-text-area h2,
 .selectable-text-area h3,
-.selectable-text-area .card-title,
 .selectable-text-area .subsection-title,
-.selectable-text-area .q-badge,
-.selectable-text-area .copy-btn {
+.selectable-text-area .copy-btn,
+.selectable-text-area .okkul-name {
   user-select: none !important;
   -webkit-user-select: none !important;
 }
 
-/* 복사 토스트 */
 .copy-toast {
   position: fixed;
   bottom: 40px;
@@ -437,7 +916,7 @@ const handleCopy = async (text, id) => {
   background: rgba(33, 37, 41, 0.9);
   color: white;
   padding: 12px 24px;
-  border-radius: var(--radius-full);
+  border-radius: 999px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -446,312 +925,54 @@ const handleCopy = async (text, id) => {
   box-shadow: 0 4px 15px rgba(0,0,0,0.2);
 }
 
-.copy-toast .material-icons {
-  color: #4ade80;
-}
+.copy-toast .material-icons { color: #4ade80; }
+.toast-enter-active, .toast-leave-active { transition: all 0.3s ease; }
+.toast-enter-from, .toast-leave-to { opacity: 0; transform: translate(-50%, 20px); }
 
-.toast-enter-active,
-.toast-leave-active {
-  transition: all 0.3s ease;
-}
-
-.toast-enter-from,
-.toast-leave-to {
-  opacity: 0;
-  transform: translate(-50%, 20px);
-}
-
-/* 종합 피드백 탭 */
-.answer-comparison {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px;
-  margin-bottom: 24px;
-}
-
-@media (max-width: 768px) {
-  .answer-comparison {
-    grid-template-columns: 1fr;
-  }
-}
-
-.script-box {
-  min-height: 200px;
-  line-height: 1.8;
-  font-size: 1.1rem;
-  color: var(--text-primary);
-}
-
-.ai-card {
-  border-top: 4px solid var(--primary-color);
-}
-
-.okkul-feedback {
-  display: flex;
-  gap: 32px;
-  align-items: flex-start;
-}
-
-.okkul-img {
-  width: 120px;
-  height: 120px;
-  flex-shrink: 0;
-}
-
-.feedback-texts {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.feedback-item {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.feedback-item .label {
-  font-weight: 800;
-  color: var(--primary-color);
-  font-size: 0.9rem;
-}
-
-.feedback-item p {
-  line-height: 1.6;
-  color: var(--text-secondary);
-}
-
-/* 개별 피드백 탭 */
-.guide-text {
-  color: var(--text-tertiary);
-  font-size: 0.9rem;
-  margin-bottom: 20px;
-}
-
-.highlighted-script {
-  line-height: 2.2;
-  font-size: 1.2rem;
-  background: var(--bg-tertiary);
-  padding: 24px;
-  border-radius: 12px;
-}
-
-.sentence-span {
-  display: inline;
-  padding: 2px 4px;
-  margin: 0 2px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.is-highlighted {
-  background: rgba(255, 215, 0, 0.2);
-  border-bottom: 2px solid #ffd700;
-}
-
-.is-highlighted:hover {
-  background: rgba(255, 215, 0, 0.4);
-}
-
-.is-selected {
-  background: #ffd700 !important;
-  color: #000;
-}
-
-/* Feedback List Section */
-.feedback-list-section {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  margin-top: 24px;
-}
-
-.clickable-item {
-  cursor: pointer;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  border: 1px solid transparent;
-  background: white;
-}
-
-.clickable-item:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-lg);
-  border-color: var(--primary-color);
-}
-
-.clickable-item.selected {
-  border: 2px solid var(--primary-color);
-  background: var(--bg-secondary);
-}
-
-.item-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid #f1f5f9;
-}
-
-.number-badge {
-  background: var(--primary-color);
-  color: #212529;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 0.9rem;
-}
-
-.item-title {
-  font-weight: 700;
-  color: var(--text-primary);
-  font-size: 1rem;
-}
-
-.comparison-box {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-bottom: 20px;
-  padding: 16px;
-  background: var(--bg-tertiary);
-  border-radius: 12px;
-}
-
-.comp-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.comp-label {
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--text-tertiary);
-}
-
-.original-label { color: #ef4444; }
-.corrected-label { color: #16a34a; }
-
-.original-text {
-  font-size: 1rem;
-  color: var(--text-primary);
-  text-decoration: line-through;
-  opacity: 0.7;
-  margin: 0;
-}
-
-.corrected-text {
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0;
-}
-
-.comp-arrow {
-  display: flex;
-  justify-content: center;
-  color: var(--text-tertiary);
-}
-
-.feedback-reason-box {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  padding: 12px;
-  background: rgba(255, 215, 0, 0.1);
-  border-radius: 8px;
-}
-
-.info-icon {
-  color: var(--primary-color);
-  font-size: 20px;
-  margin-top: 2px;
-}
-
-.feedback-reason {
-  font-size: 0.95rem;
-  line-height: 1.5;
-  color: var(--text-secondary);
-  margin: 0;
-}
-
-/* Updated Sentence Span Styles */
-.sentence-span {
-  display: inline;
-  padding: 2px 4px;
-  margin: 0 2px;
-  border-radius: 4px;
-  transition: all 0.3s;
-}
-
-.is-highlighted {
-  background: var(--primary-color); /* Gold background */
-  color: #000;
-  font-weight: 700;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-  transform: scale(1.05); /* Slightly enlarge to pop */
-  display: inline-block; /* Required for transform */
-}
-
-/* 로딩 */
 .loading-container {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 60vh;
+  min-height: 80vh;
   gap: 20px;
 }
 
 .spinner {
-  width: 50px;
-  height: 50px;
-  border: 4px solid #f3f3f3;
-  border-top: 4px solid var(--primary-color);
+  width: 48px;
+  height: 48px;
+  border: 4px solid var(--bg-tertiary);
+  border-top-color: var(--primary-color);
   border-radius: 50%;
   animation: spin 1s linear infinite;
 }
 
 @keyframes spin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
+  to { transform: rotate(360deg); }
 }
 
-/* 추가 스타일 */
-.empty-screen {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 70vh;
-  gap: 16px;
-  color: var(--text-secondary);
+@keyframes slideUpFade {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
-.empty-screen .material-icons {
-  font-size: 64px;
-  color: var(--text-tertiary);
+@media (max-width: 1024px) {
+  .feedback-detail-page {
+    padding: 32px 24px;
+  }
 }
 
-.sub-text {
-  font-size: 0.9rem;
-  color: var(--text-tertiary);
-}
-
-.back-link-btn {
-  margin-top: 12px;
-  padding: 12px 24px;
-  background: var(--primary-color);
-  border: none;
-  border-radius: 12px;
-  font-weight: 700;
-  cursor: pointer;
+@media (max-width: 768px) {
+  .title {
+    font-size: 2rem;
+  }
+  .header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .enhanced-section {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

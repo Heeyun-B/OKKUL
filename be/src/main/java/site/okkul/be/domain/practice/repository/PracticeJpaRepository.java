@@ -18,4 +18,7 @@ public interface PracticeJpaRepository extends JpaRepository<Practice, Long> {
     Optional<Practice> findByIdAndUserIdWithQuestionIds(@Param("practiceId") Long practiceId, @Param("userId") Long userId);
 
     Page<Practice> findAllByUserId(Long userId, Pageable pageable);
+
+    @Query("SELECT DISTINCT p FROM Practice p JOIN PracticeAnswer pa ON p.practiceId = pa.practice.practiceId WHERE p.user.id = :userId")
+    Page<Practice> findAllByUserIdAndHasAnswers(@Param("userId") Long userId, Pageable pageable);
 }

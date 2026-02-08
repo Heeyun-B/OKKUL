@@ -1,5 +1,6 @@
 package site.okkul.be.domain.practice.mapper;
 
+import site.okkul.be.domain.history.dto.PracticeHistorySummary;
 import org.springframework.stereotype.Component;
 import site.okkul.be.domain.practice.dto.response.PracticeQuestionInfo;
 import site.okkul.be.domain.practice.dto.response.SentenceCorrection;
@@ -91,5 +92,21 @@ public class PracticeMapper {
                     return feedback;
                 })
                 .toList();
+    }
+
+    /**
+     * Practice (Entity) -> PracticeSummaryResponse (Dto)
+     * @param practice
+     * @return
+     */
+    public PracticeHistorySummary toPracticeSummaryResponse(Practice practice) {
+        return PracticeHistorySummary.builder()
+                .practiceId(practice.getPracticeId())
+                .startedAt(practice.getStartedAt())
+                .topicId(practice.getTopic().getId())
+                .topic(practice.getTopic().getTopicName())
+                .typeId(practice.getQuestionType().getId())
+                .typeName(practice.getQuestionType().getTypeCode())
+                .build();
     }
 }

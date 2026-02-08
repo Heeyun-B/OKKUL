@@ -147,11 +147,10 @@ const radarData = computed(() => {
   ];
 });
 
-// 오각형 차트 포인트 계산
 const radarPoints = computed(() => {
-  const centerX = 150;
-  const centerY = 150;
-  const maxRadius = 110;
+  const centerX = 240; // Shifted center X for larger space
+  const centerY = 160;
+  const maxRadius = 135; // Increased radius
   
   return radarData.value.map((item, index) => {
     const angle = (Math.PI * 2 * index) / 5 - Math.PI / 2;
@@ -171,15 +170,19 @@ const radarPointsString = computed(() => {
 
 // 라벨 위치 계산
 const getLabelPosition = (index) => {
-  const centerX = 150;
-  const centerY = 150;
-  const labelRadius = 135;
+  const centerX = 240;
+  const centerY = 160;
+  const labelRadius = 162; // 라벨을 바깥으로 더 밀어냄
   const angle = (Math.PI * 2 * index) / 5 - Math.PI / 2;
   
-  return {
-    x: centerX + labelRadius * Math.cos(angle),
-    y: centerY + labelRadius * Math.sin(angle)
-  };
+  const x = centerX + labelRadius * Math.cos(angle);
+  const y = centerY + labelRadius * Math.sin(angle);
+  
+  let anchor = 'middle';
+  if (x < centerX - 40) anchor = 'end';
+  else if (x > centerX + 40) anchor = 'start';
+  
+  return { x, y, anchor };
 };
 
 // 문항 클릭
@@ -199,13 +202,24 @@ const selectQuestion = (index) => {
 
 // 선택된 문항 관련 로직 제거 (상세 페이지로 이동하므로)
 
+const handlePopState = () => {
+  window.history.pushState(null, '', window.location.href);
+};
+
 onMounted(() => {
-  const examId = parseInt(route.query.examId);
-  if (!examId) {
-    alert('시험 ID가 없습니다.');
+  const rawExamId = route.query.examId;
+  const examId = parseInt(rawExamId);
+  
+  if (!rawExamId || isNaN(examId)) {
+    console.error('[ExamFeedbackView] 유효하지 않은 시험 ID:', rawExamId);
+    alert('유효하지 않은 시험 정보입니다.');
     router.push('/exam');
     return;
   }
+
+  // 브라우저 뒤로가기 처리
+  window.history.pushState(null, '', window.location.href);
+  window.addEventListener('popstate', handlePopState);
 
   // 로딩 상태 시작
   isLoading.value = true;
@@ -216,6 +230,7 @@ onMounted(() => {
 
 // 컴포넌트 언마운트 시 인터벌 정리
 onBeforeUnmount(() => {
+  window.removeEventListener('popstate', handlePopState);
   if (pollingInterval) {
     clearInterval(pollingInterval);
   }
@@ -242,15 +257,15 @@ onBeforeUnmount(() => {
 
     <!-- 결과 화면 -->
     <template v-else-if="examResult">
-      <div class="result-container">
+      <div class="result-container fade-in">
         <!-- 헤더 -->
-        <div class="result-header">
+        <div class="feedback-header">
           <button @click="router.push('/feedback?category=EXAM')" class="back-btn">
             <span class="material-icons">arrow_back</span>
             목록으로
           </button>
-          <div class="header-content">
-            <h1 class="result-title">난이도 {{ examResult.difficulty }} 모의고사 ({{ examResult.formattedDate }})</h1>
+          <div class="header-text-group">
+            <h1 class="feedback-title">난이도 {{ examResult.difficulty }} 모의고사 ({{ examResult.formattedDate }})</h1>
           </div>
         </div>
 
@@ -289,10 +304,9 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <!-- 오각형 차트 -->
           <div class="radar-chart-card">
             <h3>영역별 분석</h3>
-            <svg viewBox="0 0 300 300" class="radar-chart">
+            <svg viewBox="0 0 480 340" class="radar-chart">
               <!-- 배경 그리드 -->
               <g class="grid">
                 <polygon 
@@ -300,8 +314,8 @@ onBeforeUnmount(() => {
                   :key="`grid-${i}`"
                   :points="radarData.map((_, idx) => {
                     const angle = (Math.PI * 2 * idx) / 5 - Math.PI / 2;
-                    const radius = (i * 110) / 5;
-                    return `${150 + radius * Math.cos(angle)},${150 + radius * Math.sin(angle)}`;
+                    const radius = (i * 135) / 5;
+                    return `${240 + radius * Math.cos(angle)},${160 + radius * Math.sin(angle)}`;
                   }).join(' ')"
                   fill="none"
                   stroke="#e2e8f0"
@@ -314,9 +328,9 @@ onBeforeUnmount(() => {
                 <line 
                   v-for="(item, index) in radarData"
                   :key="`axis-${index}`"
-                  x1="150" y1="150"
-                  :x2="150 + 110 * Math.cos((Math.PI * 2 * index) / 5 - Math.PI / 2)"
-                  :y2="150 + 110 * Math.sin((Math.PI * 2 * index) / 5 - Math.PI / 2)"
+                  x1="240" y1="160"
+                  :x2="240 + 135 * Math.cos((Math.PI * 2 * index) / 5 - Math.PI / 2)"
+                  :y2="160 + 135 * Math.sin((Math.PI * 2 * index) / 5 - Math.PI / 2)"
                   stroke="#cbd5e1"
                   stroke-width="1"
                 />
@@ -347,7 +361,7 @@ onBeforeUnmount(() => {
                   :key="`label-${index}`"
                   :x="getLabelPosition(index).x"
                   :y="getLabelPosition(index).y"
-                  text-anchor="middle"
+                  :text-anchor="getLabelPosition(index).anchor"
                   class="chart-label"
                 >
                   <tspan>{{ item.label }}</tspan>
@@ -407,7 +421,7 @@ onBeforeUnmount(() => {
 .exam-result-page {
   min-height: 100vh;
   background: var(--bg-primary);
-  padding: 48px 24px;
+  padding: 40px 100px;
 }
 
 /* 로딩 */
@@ -503,29 +517,43 @@ onBeforeUnmount(() => {
 .result-container {
   max-width: 1200px;
   margin: 0 auto;
+  padding: 0;
+}
+
+.fade-in {
+  animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 /* 헤더 */
-.result-header {
-  margin-bottom: 48px;
+.feedback-header {
+  margin-bottom: 40px;
   display: flex;
   align-items: center;
-  gap: 32px;
+  gap: 24px;
+}
+
+.header-text-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .back-btn {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 24px;
+  padding: 12px 20px;
   background: var(--bg-secondary);
   border: 1px solid var(--border-primary);
   border-radius: 12px;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.2s;
-  font-size: 0.95rem;
-  box-shadow: var(--shadow-sm);
   color: var(--text-secondary);
 }
 
@@ -535,23 +563,10 @@ onBeforeUnmount(() => {
   transform: translateY(-2px);
 }
 
-.header-content {
-  flex: 1;
-  display: flex;
-  align-items: baseline;
-  gap: 16px;
-}
-
-.result-title {
-  font-size: 2.25rem;
-  font-weight: 800;
+.feedback-title {
+  font-size: 2rem;
+  font-weight: 900;
   color: var(--text-primary);
-}
-
-.exam-date {
-  color: var(--text-tertiary);
-  font-size: 1rem;
-  font-weight: 500;
 }
 
 /* 종합 피드백 */
@@ -565,11 +580,13 @@ onBeforeUnmount(() => {
 .score-card,
 .radar-chart-card,
 .comment-card {
-  background: #FFFFFF; /* 흰색 배경 적용 */
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-radius: 24px;
   padding: 40px;
-  border: var(--border-primary);
-  box-shadow: var(--shadow-md);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.05);
 }
 
 .score-card h3,
@@ -617,8 +634,8 @@ onBeforeUnmount(() => {
 /* 오각형 차트 */
 .radar-chart {
   width: 100%;
-  max-width: 280px;
-  margin: 0 auto 40px;
+  max-width: 400px;
+  margin: 0 auto 60px;
   display: block;
 }
 
@@ -736,11 +753,13 @@ onBeforeUnmount(() => {
 
 /* 문항별 피드백 */
 .questions-section {
-  background: #FFFFFF; /* 흰색 배경 적용 */
+  background: rgba(255, 255, 255, 0.7);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   padding: 40px;
   border-radius: 24px;
-  border: var(--border-primary);
-  box-shadow: var(--shadow-md);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.05);
 }
 
 .section-title {
@@ -755,23 +774,50 @@ onBeforeUnmount(() => {
   gap: 16px;
 }
 
+.result-header {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  margin-bottom: 40px;
+}
+
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-primary);
+  border-radius: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+  color: var(--text-secondary);
+}
+
+.back-btn:hover {
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  transform: translateY(-2px);
+}
+
 .question-card {
   display: flex;
   align-items: center;
   gap: 24px;
-  background: var(--bg-secondary);
+  background: rgba(255, 255, 255, 0.5);
   border-radius: 20px;
   padding: 24px 32px;
-  border: 1px solid var(--border-primary);
+  border: 1px solid rgba(255, 255, 255, 0.2);
   cursor: pointer;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: var(--shadow-sm);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .question-card:hover {
-  border-color: #FBC02D;
+  background: rgba(255, 255, 255, 0.8);
+  border-color: var(--primary-color);
   transform: translateX(8px);
-  box-shadow: var(--shadow-md);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.05);
 }
 
 .question-number {
@@ -829,14 +875,16 @@ onBeforeUnmount(() => {
 }
 
 .modal-card {
-  background: var(--bg-secondary);
-  border-radius: var(--border-radius);
+  background: rgba(255, 255, 255, 0.9);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-radius: 24px;
   max-width: 900px;
   width: 100%;
   max-height: 90vh;
   overflow-y: auto;
-  border: var(--border-primary);
-  box-shadow: var(--shadow-lg);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.2);
 }
 
 .modal-header {
