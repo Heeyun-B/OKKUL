@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, inject, onMounted } from 'vue'
+import { ref, computed, inject, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import SurveySelectModal from '@/components/common/SurveySelectModal.vue'
 import { surveysApi } from '@/api'
@@ -226,12 +226,48 @@ const goToQuestionPage = () => {
   });
 };
 
+
 // Deletion handler removed
 
+// 브라우저 뒤로가기 완전 차단 (강화 버전)
+const blockBackNavigation = () => {
+  // 여러 개의 히스토리를 미리 쌓아둠
+  history.pushState(null, '', location.href)
+  history.pushState(null, '', location.href)
+  history.pushState(null, '', location.href)
+}
+
+const handlePopState = (event) => {
+  // 뒤로가기 시도 시 계속 앞으로 이동
+  event.preventDefault()
+  blockBackNavigation()
+}
+
+// 초기화 함수
+const resetToInitialState = () => {
+  currentStep.value = 'type'
+  selectedType.value = null
+  selectedTopic.value = null
+  activeSurveyId.value = null
+  showSurveySelectModal.value = false
+}
+
+// route 변화 감지 (쿼리 파라미터 변화도 감지)
+watch(() => route.fullPath, (newPath, oldPath) => {
+  // /practice 경로이고, 쿼리 파라미터가 없으면 초기화
+  if (route.path === '/practice' && !route.query.type && !route.query.surveyId) {
+    resetToInitialState()
+  }
+})
+
 onMounted(async () => {
+  // 브라우저 뒤로가기 방지 설정 (강화)
+  blockBackNavigation()
+  window.addEventListener('popstate', handlePopState)
+
   await fetchExistingSurveys();
 
-  // URL 쿼리 파라미터 확인 (설문 완료 후 돌아온 경우)
+  // URL 쿼리 파라미터 확인 (설문 완료 후 돌아온 경우에만 처리)
   const { type, surveyId } = route.query;
   
   if (type && surveyId) {
@@ -242,10 +278,18 @@ onMounted(async () => {
     }
 
     // 2. 설문 상세 데이터 로드 및 주제 선택 화면으로 전환
-    activeSurveyId.value = Number(surveyId); // 라우트에서 온 ID도 저장
+    activeSurveyId.value = Number(surveyId);
     await useSelectedSurvey(Number(surveyId));
+  } else {
+    // 쿼리 파라미터가 없으면 초기 상태 유지
+    resetToInitialState()
   }
 });
+
+onBeforeUnmount(() => {
+  // 이벤트 리스너 제거
+  window.removeEventListener('popstate', handlePopState)
+})
 </script>
 
 <template>

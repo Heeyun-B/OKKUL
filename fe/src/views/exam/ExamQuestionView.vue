@@ -48,12 +48,15 @@ let totalTimer = null; // 전체 타이머
 // 포맷팅된 시간 (전체 시험 시간)
 // Hybrid STT States
 const whisperTranscript = ref("");
-const tempTranscript = ref("");
-const interimTranscript = ref("");
+const webSpeechPreviewTranscript = ref("");
 const whisperSocket = ref(null);
 let audioContext = null;
 let audioProcessor = null;
 let audioSource = null;
+let whisperDonePromise = null;
+let whisperDoneResolve = null;
+let whisperDoneReceived = false;
+let lastWhisperSeq = 0;
 
 // 다운샘플링 유틸리티
 const downsampleBuffer = (buffer, sampleRate, outSampleRate) => {
@@ -82,15 +85,56 @@ const downsampleBuffer = (buffer, sampleRate, outSampleRate) => {
 // Update Display Helper
 const updateSttDisplay = () => {
   const part1 = whisperTranscript.value.trim();
-  const part2 = tempTranscript.value.trim();
-  const part3 = interimTranscript.value.trim();
+  const part2 = webSpeechPreviewTranscript.value.trim();
   
   let combined = part1;
   if (part2) combined += (combined ? " " : "") + part2;
-  if (part3) combined += (combined ? " " : "") + part3;
   
   sttResult.value = combined;
-  finalTranscriptAccumulated.value = (part1 + " " + part2).trim() + " ";
+  finalTranscriptAccumulated.value = part1 ? `${part1} ` : "";
+};
+
+const normalizeTranscript = (text) => {
+  return (text || "").replace(/\s+/g, " ").trim();
+};
+
+const finalizeWhisperBeforeSubmit = async () => {
+  const socket = whisperSocket.value;
+  if (!socket) return;
+
+  console.log("[STT] finalize start", {
+    readyState: socket.readyState,
+    whisperChars: whisperTranscript.value.length,
+    previewChars: webSpeechPreviewTranscript.value.length,
+  });
+
+  try {
+    if (socket.readyState === WebSocket.OPEN) {
+      console.log("[WS] -> eof");
+      socket.send(JSON.stringify({ event: "eof" }));
+    }
+  } catch (e) {
+    console.error("[WS] Failed to send eof:", e);
+  }
+
+  if (whisperDonePromise) {
+    let doneByMessage = false;
+    const doneWrapped = whisperDonePromise.then(() => {
+      doneByMessage = true;
+    });
+    await Promise.race([
+      doneWrapped,
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
+    console.log("[STT] finalize wait finished", { doneByMessage });
+  }
+
+  try {
+    socket.close();
+  } catch (e) {
+    console.error("[WS] Failed to close socket:", e);
+  }
+  whisperSocket.value = null;
 };
 const formattedTotalTime = computed(() => {
   const mins = Math.floor(totalExamTime.value / 60);
@@ -298,8 +342,7 @@ const resetQuestionState = () => {
   
   // Hybrid STT Reset
   whisperTranscript.value = "";
-  tempTranscript.value = "";
-  interimTranscript.value = "";
+  webSpeechPreviewTranscript.value = "";
   
   if (replayTimer) clearTimeout(replayTimer);
   
@@ -324,17 +367,40 @@ const startRecording = async () => {
     if (!wsUrl) {
       console.error("VITE_WHISPER_WS_URL is missing!");
     }
+    console.log("[STT] start recording session", { wsUrl });
     whisperSocket.value = new WebSocket(wsUrl);
     whisperSocket.value.onopen = () => console.log("[WS] Exam: Connected");
+    whisperDoneReceived = false;
+    lastWhisperSeq = 0;
+    whisperDonePromise = new Promise((resolve) => {
+      whisperDoneResolve = resolve;
+    });
     whisperSocket.value.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
         if (data.type === 'full' && data.text) {
+          if (typeof data.seq === 'number') {
+            if (data.seq <= lastWhisperSeq) return;
+            lastWhisperSeq = data.seq;
+          }
           whisperTranscript.value += data.text + " ";
-          tempTranscript.value = ""; 
+          console.log("[WS] <- full", {
+            seq: data.seq ?? null,
+            segmentChars: data.text.length,
+            totalWhisperChars: whisperTranscript.value.length,
+          });
+          webSpeechPreviewTranscript.value = "";
+          updateSttDisplay();
+        } else if (data.type === 'done') {
+          whisperDoneReceived = true;
+          console.log("[WS] <- done", { seq: data.seq ?? null });
+          if (whisperDoneResolve) whisperDoneResolve();
           updateSttDisplay();
         }
       } catch (e) { console.error(e); }
+    };
+    whisperSocket.value.onclose = () => {
+      if (!whisperDoneReceived && whisperDoneResolve) whisperDoneResolve();
     };
 
     // 2. AudioContext
@@ -358,8 +424,8 @@ const startRecording = async () => {
     
     // States 초기화
     whisperTranscript.value = "";
-    tempTranscript.value = "";
-    interimTranscript.value = "";
+    webSpeechPreviewTranscript.value = "";
+    finalTranscriptAccumulated.value = "";
 
     if (!recognition) {
       const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -374,17 +440,16 @@ const startRecording = async () => {
     }
 
     recognition.onresult = (event) => {
-      let currentInterim = '';
-      let newFinal = '';
+      let webPreview = '';
       for (let i = event.resultIndex; i < event.results.length; ++i) {
-        if (event.results[i].isFinal) {
-          newFinal += event.results[i][0].transcript + ' ';
-        } else {
-          currentInterim += event.results[i][0].transcript;
-        }
+        webPreview += event.results[i][0].transcript + ' ';
       }
-      tempTranscript.value += newFinal;
-      interimTranscript.value = currentInterim;
+      webSpeechPreviewTranscript.value = webPreview.trim();
+      if (event.resultIndex === 0) {
+        console.log("[WebSpeech] preview update", {
+          previewChars: webSpeechPreviewTranscript.value.length,
+        });
+      }
       updateSttDisplay();
     };
 
@@ -400,6 +465,11 @@ const startRecording = async () => {
     
     mediaRecorder.onstop = async () => {
       const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+      console.log("[STT] mediaRecorder stopped", {
+        chunkCount: audioChunks.length,
+        blobSize: audioBlob.size,
+      });
+      await finalizeWhisperBeforeSubmit();
       await submitAnswer(audioBlob);
     };
     
@@ -438,6 +508,11 @@ const startRecording = async () => {
 // 녹음 중지
 const stopRecording = () => {
   if (mediaRecorder && isRecording.value) {
+    console.log("[STT] stop requested", {
+      recordingTime: recordingTime.value,
+      currentWhisperChars: whisperTranscript.value.length,
+      currentPreviewChars: webSpeechPreviewTranscript.value.length,
+    });
     mediaRecorder.stop();
     isRecording.value = false;
     clearInterval(recordingTimer);
@@ -446,10 +521,6 @@ const stopRecording = () => {
     
     if (recognition) recognition.stop();
     
-    if (whisperSocket.value) {
-      whisperSocket.value.close();
-      whisperSocket.value = null;
-    }
     if (audioProcessor) {
       audioProcessor.disconnect();
       audioSource.disconnect();
@@ -476,8 +547,15 @@ const submitAnswer = async (audioBlob) => {
     isSaving.value = true;
 
     const formData = new FormData();
+    const normalizedWhisper = normalizeTranscript(whisperTranscript.value);
+    console.log("[STT] submit payload", {
+      whisperCharsRaw: whisperTranscript.value.length,
+      whisperCharsNormalized: normalizedWhisper.length,
+      recordingTime: recordingTime.value,
+      audioBlobSize: audioBlob.size,
+    });
     formData.append('file', audioBlob, 'answer.webm');
-    formData.append('sttText', sttResult.value);
+    formData.append('sttText', normalizedWhisper);
     formData.append('duration', String(recordingTime.value));
     
     await examApi.submitAnswer(

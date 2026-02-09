@@ -75,7 +75,7 @@ const loadExamResult = async () => {
     const questionResultsWithScores = await Promise.all(questionDetailsPromises);
 
     // 3. 데이터 매핑
-    const difficulty = historyResponse.data.initialDifficulty || historyResponse.data.adjustedDifficulty || 1;
+    const difficulty = infoResponse.data.initialDifficulty || infoResponse.data.adjustedDifficulty || 1;
     const date = new Date(historyResponse.data.createdAt).toLocaleDateString('ko-KR', { 
       year: 'numeric', 
       month: '2-digit', 
