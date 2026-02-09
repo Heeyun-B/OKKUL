@@ -6,6 +6,7 @@ import httpx
 import numpy as np
 import io
 import wave
+import re
 from typing import List
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Request
 from fastapi.exceptions import RequestValidationError
@@ -235,7 +236,43 @@ app.include_router(total_router, prefix="/v1")
 # Whisper STT & WebSocket Logic
 # ==========================================
 
-async def transcribe_audio_async(audio_bytes):
+def _build_context_tail(existing: str, incoming: str, max_words: int = 32) -> str:
+    merged = " ".join([part.strip() for part in [existing, incoming] if part and part.strip()])
+    if not merged:
+        return ""
+    words = merged.split()
+    return " ".join(words[-max_words:])
+
+# whister API 문제로 발생하는 불필요한 발화 필터링
+def _is_unwanted_transcript(text: str) -> bool:
+    normalized = (text or "").strip().lower()
+    if not normalized:
+        return True
+    blocked_patterns = [
+        r"\bwww\.",
+        r"\.com\b",
+        r"\bengvid\b",
+        r"\bsubscribe\b",
+        r"\blike and subscribe\b",
+        r"\bfree course\b",
+    ]
+    return any(re.search(pattern, normalized) for pattern in blocked_patterns)
+
+
+def _segment_is_valid(audio_len_bytes: int, voiced_samples: int, total_samples: int, min_audio_bytes: int) -> bool:
+    if audio_len_bytes <= min_audio_bytes:
+        return False
+    if total_samples <= 0:
+        return False
+    voiced_ratio = voiced_samples / total_samples
+    if voiced_samples < int(16000 * 0.35):
+        return False
+    if voiced_ratio < 0.22:
+        return False
+    return True
+
+
+async def transcribe_audio_async(audio_bytes, prompt_text: str = ""):
     """
     비동기 방식으로 OpenAI API를 호출하여 STT를 수행합니다.
     """
@@ -252,10 +289,18 @@ async def transcribe_audio_async(audio_bytes):
         buffer.seek(0)
         start_time = time.time()
         
+        prompt = normalize_prompt = (prompt_text or "").strip()
+        if prompt:
+            prompt = (
+                "This is a continuous spoken English answer. "
+                f"Keep lexical continuity with previous context: {normalize_prompt}"
+            )
+
         transcript = await client.audio.transcriptions.create(
-            model="whisper-1", 
+            model="whisper-1",
             file=buffer,
-            language="en"
+            language="en",
+            prompt=prompt if prompt else None,
         )
         print(f"🚀 [Whisper] OpenAI 응답 완료 ({time.time() - start_time:.2f}s)")
         return transcript.text
@@ -267,59 +312,123 @@ async def transcribe_audio_async(audio_bytes):
 @app.websocket("/ws/transcribe")
 async def websocket_endpoint(websocket: WebSocket):
     await websocket.accept()
-    print(f"🔌 [WS] Client Connected")
-    
+    print("[WS] Client Connected")
+
     audio_buffer = bytearray()
     silence_start_time = None
     is_speaking = False
-    
-    # VAD 파라미터
-    SILENCE_THRESHOLD = 0.3
-    SILENCE_DURATION = 1.08
-    MIN_AUDIO_LENGTH = 16000 * 2 * 0.5 
+    segment_seq = 0
+    packet_count = 0
+    transcript_context = ""
+    voiced_samples = 0
+    total_samples = 0
+
+    # VAD parameters
+    SILENCE_THRESHOLD = 0.1
+    SILENCE_DURATION = 1
+    MIN_AUDIO_LENGTH = int(16000 * 2 * 0.6)
 
     try:
         while True:
-            # Non-blocking 수신
-            audio_bytes = await websocket.receive_bytes()
-            
-            # 오디오 처리 (Numpy 변환)
+            message = await websocket.receive()
+            if message.get("type") == "websocket.disconnect":
+                raise WebSocketDisconnect()
+
+            text_payload = message.get("text")
+            if text_payload is not None:
+                try:
+                    payload = json.loads(text_payload)
+                except json.JSONDecodeError:
+                    continue
+
+                if payload.get("event") == "eof":
+                    print(
+                        f"[WS] EOF received. Flushing... buffer_bytes={len(audio_buffer)} seq={segment_seq} "
+                        f"voiced_samples={voiced_samples} total_samples={total_samples}"
+                    )
+                    if len(audio_buffer) > 0 and _segment_is_valid(
+                        len(audio_buffer), voiced_samples, total_samples, MIN_AUDIO_LENGTH
+                    ):
+                        flush_start = time.time()
+                        text = await transcribe_audio_async(audio_buffer, transcript_context)
+                        if text and not _is_unwanted_transcript(text):
+                            segment_seq += 1
+                            transcript_context = _build_context_tail(transcript_context, text)
+                            print(f"[STT Result#{segment_seq}] flush chars={len(text)} took={time.time() - flush_start:.2f}s")
+                            await websocket.send_json({"type": "full", "seq": segment_seq, "text": text})
+                        elif text:
+                            print(f"[STT Filtered] flush text dropped: {text}")
+                    elif len(audio_buffer) > 0:
+                        print(
+                            f"[Talk] EOF segment skipped by quality gate: "
+                            f"bytes={len(audio_buffer)} voiced={voiced_samples} total={total_samples}"
+                        )
+
+                    print(f"[WS] Sending done seq={segment_seq}")
+                    await websocket.send_json({"type": "done", "seq": segment_seq})
+                    audio_buffer = bytearray()
+                    is_speaking = False
+                    silence_start_time = None
+                    voiced_samples = 0
+                    total_samples = 0
+                continue
+
+            audio_bytes = message.get("bytes")
+            if audio_bytes is None:
+                continue
+
+            packet_count += 1
+            if packet_count % 200 == 0:
+                print(f"[WS] packets={packet_count} buffer_bytes={len(audio_buffer)} speaking={is_speaking}")
+
             audio_float32 = np.frombuffer(audio_bytes, dtype=np.float32)
             audio_int16 = (audio_float32 * 32767).astype(np.int16)
             volume = np.max(np.abs(audio_float32)) if len(audio_float32) > 0 else 0
-            
-            # VAD Logic
+
             if volume > SILENCE_THRESHOLD:
                 if not is_speaking:
                     is_speaking = True
-                    print("🎤 [Talk] Speaking started...")
+                    print(f"[Talk] Speaking started... packet={packet_count}")
                 silence_start_time = None
                 audio_buffer.extend(audio_int16.tobytes())
-            
+                voiced_samples += len(audio_int16)
+                total_samples += len(audio_int16)
             else:
                 if is_speaking:
                     audio_buffer.extend(audio_int16.tobytes())
+                    total_samples += len(audio_int16)
                     if silence_start_time is None:
                         silence_start_time = time.time()
-                    
                     elif time.time() - silence_start_time > SILENCE_DURATION:
-                        # 문장 종료라고 판단 (Silence Duration 초과)
-                        print("🛑 [Talk] Sentence ended. Requesting Whisper...")
-                        
-                        if len(audio_buffer) > MIN_AUDIO_LENGTH:
-                            # Whisper 요청 (비동기)
-                            text = await transcribe_audio_async(audio_buffer)
-                            
-                            if text:
-                                print(f"📝 [STT Result] {text}")
-                                await websocket.send_json({"type": "full", "text": text})
-                        
-                        # 버퍼 초기화
+                        print(
+                            f"[Talk] Sentence ended. Requesting Whisper... buffer_bytes={len(audio_buffer)} "
+                            f"voiced_samples={voiced_samples} total_samples={total_samples}"
+                        )
+
+                        if _segment_is_valid(len(audio_buffer), voiced_samples, total_samples, MIN_AUDIO_LENGTH):
+                            segment_start = time.time()
+                            text = await transcribe_audio_async(audio_buffer, transcript_context)
+
+                            if text and not _is_unwanted_transcript(text):
+                                segment_seq += 1
+                                transcript_context = _build_context_tail(transcript_context, text)
+                                print(f"[STT Result#{segment_seq}] segment chars={len(text)} took={time.time() - segment_start:.2f}s")
+                                await websocket.send_json({"type": "full", "seq": segment_seq, "text": text})
+                            elif text:
+                                print(f"[STT Filtered] segment text dropped: {text}")
+                        else:
+                            print(
+                                f"[Talk] Segment skipped by quality gate: "
+                                f"bytes={len(audio_buffer)} voiced={voiced_samples} total={total_samples}"
+                            )
+
                         audio_buffer = bytearray()
                         is_speaking = False
                         silence_start_time = None
+                        voiced_samples = 0
+                        total_samples = 0
 
     except WebSocketDisconnect:
-        print("🔌 [WS] Client Disconnected")
+        print("[WS] Client Disconnected")
     except Exception as e:
-        print(f"❌ [WS] Error: {e}")
+        print(f"[WS] Error: {e}")

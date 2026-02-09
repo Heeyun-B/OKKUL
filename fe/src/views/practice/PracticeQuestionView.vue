@@ -23,12 +23,20 @@ const feedbackSectionRef = ref(null);
 const whisperTranscript = ref("");
 const tempTranscript = ref("");
 const interimTranscript = ref("");
+const webSpeechPreviewTranscript = ref("");
 const sttResult = ref("");
 const finalTranscriptAccumulated = ref("");
 const whisperSocket = ref(null);
 let audioContext = null;
 let audioProcessor = null;
 let audioSource = null;
+let whisperDonePromise = null;
+let whisperDoneResolve = null;
+let whisperDoneReceived = false;
+let lastWhisperSeq = 0;
+let isRecognitionStopping = false;
+let webSpeechFallbackTimer = null;
+const WEB_SPEECH_FALLBACK_MS = 2000;
 
 // ============================================
 // 2. 복사 기능 관련 상태
@@ -81,16 +89,124 @@ const downsampleBuffer = (buffer, sampleRate, outSampleRate) => {
 };
 
 const updateSttDisplay = () => {
-  const part1 = whisperTranscript.value.trim();
-  const part2 = tempTranscript.value.trim();
-  const part3 = interimTranscript.value.trim();
+  const whisper = normalizeTranscript(whisperTranscript.value);
+  const webFinal = normalizeTranscript(tempTranscript.value);
+  const webInterim = normalizeTranscript(interimTranscript.value);
+  const committed = [whisper, webFinal].filter(Boolean).join(" ");
+  const interimTail = trimPreviewOverlap(committed, webInterim);
+  const parts = [committed, interimTail].filter(Boolean);
 
-  let combined = part1;
-  if (part2) combined += (combined ? " " : "") + part2;
-  if (part3) combined += (combined ? " " : "") + part3;
+  sttResult.value = parts.join(" ");
+  finalTranscriptAccumulated.value = committed ? `${committed} ` : "";
+};
 
-  sttResult.value = combined;
-  finalTranscriptAccumulated.value = (part1 + " " + part2).trim() + " ";
+const normalizeTranscript = (text) => (text || "").replace(/\s+/g, " ").trim();
+
+const getWordOverlapCount = (baseText, nextText) => {
+  const base = normalizeTranscript(baseText);
+  const next = normalizeTranscript(nextText);
+  if (!base || !next) return 0;
+
+  const baseWords = base.split(" ");
+  const nextWords = next.split(" ");
+  const maxOverlap = Math.min(baseWords.length, nextWords.length);
+
+  for (let k = maxOverlap; k > 0; k--) {
+    const baseSuffix = baseWords.slice(baseWords.length - k).join(" ");
+    const nextPrefix = nextWords.slice(0, k).join(" ");
+    if (baseSuffix === nextPrefix) return k;
+  }
+  return 0;
+};
+
+const mergeByWordOverlap = (existingText, incomingText) => {
+  const existing = normalizeTranscript(existingText);
+  const incoming = normalizeTranscript(incomingText);
+  if (!incoming) return existing;
+  if (!existing) return incoming;
+
+  if (existing.endsWith(incoming)) return existing;
+
+  const overlap = getWordOverlapCount(existing, incoming);
+  if (overlap === 0) return `${existing} ${incoming}`.trim();
+
+  const incomingWords = incoming.split(" ");
+  return `${existing} ${incomingWords.slice(overlap).join(" ")}`.trim();
+};
+
+const trimPreviewOverlap = (committedText, previewText) => {
+  const preview = normalizeTranscript(previewText);
+  if (!preview) return "";
+  const overlap = getWordOverlapCount(committedText, preview);
+  if (overlap === 0) return preview;
+  const words = preview.split(" ");
+  return words.slice(overlap).join(" ").trim();
+};
+
+const finalizeWhisperBeforeStop = async () => {
+  const socket = whisperSocket.value;
+  if (!socket) return;
+  console.log("[Practice STT] finalize start", {
+    readyState: socket.readyState,
+    whisperChars: whisperTranscript.value.length,
+    previewChars: webSpeechPreviewTranscript.value.length,
+  });
+
+  try {
+    if (socket.readyState === WebSocket.OPEN) {
+      console.log("[Practice STT] -> eof");
+      socket.send(JSON.stringify({ event: "eof" }));
+    }
+  } catch (e) {
+    console.error("[WS] Failed to send eof:", e);
+  }
+
+  if (whisperDonePromise) {
+    await Promise.race([
+      whisperDonePromise,
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
+  }
+
+  try {
+    socket.close();
+  } catch (e) {
+    console.error("[WS] Failed to close socket:", e);
+  }
+  whisperSocket.value = null;
+};
+
+const logSttEvent = (tag, payload, style = "background:#0f172a;color:#f8fafc;padding:2px 6px;border-radius:4px;") => {
+  console.log(`%c[Practice STT] ${tag}`, style, payload);
+};
+
+const clearWebSpeechFallbackTimer = () => {
+  if (webSpeechFallbackTimer) {
+    clearTimeout(webSpeechFallbackTimer);
+    webSpeechFallbackTimer = null;
+  }
+};
+
+const clearWebSpeechDisplay = (reason = "") => {
+  tempTranscript.value = "";
+  interimTranscript.value = "";
+  webSpeechPreviewTranscript.value = "";
+  updateSttDisplay();
+  logSttEvent(
+    "WEBSPEECH CLEARED",
+    { reason, whisperChars: whisperTranscript.value.length },
+    "background:#7c2d12;color:#fff;padding:2px 6px;border-radius:4px;"
+  );
+};
+
+const scheduleWebSpeechFallbackClear = () => {
+  clearWebSpeechFallbackTimer();
+  webSpeechFallbackTimer = setTimeout(() => {
+    if (!isRecording.value) return;
+    if (interimTranscript.value.trim()) return;
+    if (!tempTranscript.value.trim()) return;
+    clearWebSpeechDisplay(`no_whisper_response_${WEB_SPEECH_FALLBACK_MS}ms`);
+  }, WEB_SPEECH_FALLBACK_MS);
 };
 
 const getDynamicTypeId = (type, level) => {
@@ -215,6 +331,8 @@ let recognition = null;
 let timerInterval = null;
 let audioRecorder = null;
 let audioChunks = [];
+let sttSessionCounter = 0;
+let activeSttSessionId = 0;
 const recordedBlob = ref(null);
 const recordedDuration = ref(0);
 const isAnalyzing = ref(false);
@@ -243,6 +361,8 @@ watch(() => props.savedAnswer, (newAnswer) => {
     koreanScript.value = newAnswer.korean_script || "";
     whisperTranscript.value = newAnswer.english_script || "";
     tempTranscript.value = "";
+    interimTranscript.value = "";
+    webSpeechPreviewTranscript.value = "";
     updateSttDisplay();
   }
 }, { immediate: true });
@@ -256,20 +376,59 @@ const initRecognition = () => {
   recognition.interimResults = true;
   recognition.lang = "en-US";
   recognition.onresult = (event) => {
-    let currentInterim = "", newFinal = "";
+    if (!isRecording.value) return;
+    let currentInterim = "";
+    let newFinal = "";
     for (let i = event.resultIndex; i < event.results.length; ++i) {
-      if (event.results[i].isFinal) newFinal += event.results[i][0].transcript + " ";
-      else currentInterim += event.results[i][0].transcript;
+      const transcript = normalizeTranscript(event.results[i][0].transcript);
+      if (!transcript) continue;
+      if (event.results[i].isFinal) {
+        newFinal += `${transcript} `;
+      } else {
+        currentInterim += `${transcript} `;
+      }
     }
-    tempTranscript.value += newFinal;
-    interimTranscript.value = currentInterim;
+    tempTranscript.value = mergeByWordOverlap(tempTranscript.value, newFinal);
+    interimTranscript.value = normalizeTranscript(currentInterim);
+    webSpeechPreviewTranscript.value = interimTranscript.value;
+    if (newFinal.trim()) {
+      scheduleWebSpeechFallbackClear();
+      logSttEvent(
+        "WEBSPEECH FINAL",
+        {
+          chunk: newFinal.trim(),
+          tempChars: tempTranscript.value.length,
+          interimChars: interimTranscript.value.length,
+        },
+        "background:#1d4ed8;color:#fff;padding:2px 6px;border-radius:4px;"
+      );
+    }
+    if (currentInterim.trim()) {
+      clearWebSpeechFallbackTimer();
+      logSttEvent(
+        "WEBSPEECH INTERIM",
+        {
+          chunk: currentInterim.trim(),
+          tempChars: tempTranscript.value.length,
+          interimChars: interimTranscript.value.length,
+        },
+        "background:#475569;color:#fff;padding:2px 6px;border-radius:4px;"
+      );
+    }
     updateSttDisplay();
   };
   recognition.onerror = () => { isRecording.value = false; };
-  recognition.onend = () => { if (isRecording.value) recognition.start(); };
+  recognition.onend = () => {
+    if (isRecognitionStopping || !isRecording.value) return;
+    try {
+      recognition.start();
+    } catch (e) {
+      console.error("[Practice STT] recognition restart failed", e);
+    }
+  };
 };
 
-const initAudioRecording = async () => {
+const initAudioRecording = async (sessionId) => {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 
@@ -277,16 +436,44 @@ const initAudioRecording = async () => {
     const wsUrl = import.meta.env.VITE_WHISPER_WS_URL;
     if (wsUrl) {
       whisperSocket.value = new WebSocket(wsUrl);
+      whisperDoneReceived = false;
+      lastWhisperSeq = 0;
+      whisperDonePromise = new Promise((resolve) => {
+        whisperDoneResolve = resolve;
+      });
       whisperSocket.value.onopen = () => console.log("[WS] Connected");
       whisperSocket.value.onmessage = (event) => {
+        if (sessionId !== activeSttSessionId) return;
         try {
           const data = JSON.parse(event.data);
           if (data.type === 'full' && data.text) {
-            whisperTranscript.value += data.text + " ";
+            logSttEvent(
+              "WHISPER FULL",
+              {
+                raw: data,
+                text: data.text,
+                seq: data.seq ?? null,
+                textChars: data.text.length,
+              },
+              "background:#15803d;color:#fff;padding:2px 6px;border-radius:4px;"
+            );
+            whisperTranscript.value = mergeByWordOverlap(whisperTranscript.value, data.text);
+            // Whisper segment is authoritative for the just-finished utterance boundary.
+            // Drop pending WebSpeech final to prevent semantic duplicates.
             tempTranscript.value = "";
+            interimTranscript.value = "";
+            webSpeechPreviewTranscript.value = "";
+            clearWebSpeechFallbackTimer();
             updateSttDisplay();
+          } else if (data.type === "done") {
+            whisperDoneReceived = true;
+            console.log("[Practice STT] <- done", { seq: data.seq ?? null });
+            if (whisperDoneResolve) whisperDoneResolve();
           }
         } catch (e) { console.error(e); }
+      };
+      whisperSocket.value.onclose = () => {
+        if (!whisperDoneReceived && whisperDoneResolve) whisperDoneResolve();
       };
     }
 
@@ -313,11 +500,11 @@ const initAudioRecording = async () => {
     audioChunks = [];
     audioRecorder.ondataavailable = (event) => { if (event.data.size > 0) audioChunks.push(event.data); };
     audioRecorder.onstop = async () => {
+      await finalizeWhisperBeforeStop();
       const blob = new Blob(audioChunks, { type: mimeType });
       recordedBlob.value = blob;
       const duration = await getDuration(blob);
       recordedDuration.value = Math.round(duration);
-      if (whisperSocket.value) { whisperSocket.value.close(); whisperSocket.value = null; }
       if (audioProcessor) { audioProcessor.disconnect(); audioSource.disconnect(); audioProcessor = null; audioSource = null; }
       if (audioContext) { audioContext.close(); audioContext = null; }
     };
@@ -327,13 +514,28 @@ const initAudioRecording = async () => {
 
 const toggleRecording = async () => {
   if (isRecording.value) {
-    if (recognition) recognition.stop();
+    console.log("[Practice STT] stop requested", {
+      recordingTime: recordingTime.value,
+      whisperChars: whisperTranscript.value.length,
+      previewChars: webSpeechPreviewTranscript.value.length,
+    });
+    isRecording.value = false;
+    isRecognitionStopping = true;
+    if (recognition) {
+      try {
+        recognition.stop();
+      } catch (e) {
+        console.error("[Practice STT] recognition stop failed", e);
+      }
+    }
     if (audioRecorder && audioRecorder.state === "recording") audioRecorder.stop();
     clearInterval(timerInterval);
-    isRecording.value = false;
+    clearWebSpeechFallbackTimer();
+    clearWebSpeechDisplay("user_stop_recording");
   } else {
+    activeSttSessionId = ++sttSessionCounter;
     initRecognition();
-    await initAudioRecording();
+    await initAudioRecording(activeSttSessionId);
     recordedBlob.value = null;
     recordedDuration.value = 0;
     sttResult.value = "";
@@ -341,14 +543,20 @@ const toggleRecording = async () => {
     whisperTranscript.value = "";
     tempTranscript.value = "";
     interimTranscript.value = "";
+    webSpeechPreviewTranscript.value = "";
+    clearWebSpeechFallbackTimer();
+    isRecognitionStopping = false;
     try {
-      recognition.start();
       isRecording.value = true;
+      recognition.start();
       timerInterval = setInterval(() => {
         recordingTime.value++;
         if (recordingTime.value >= 180) toggleRecording();
       }, 1000);
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      isRecording.value = false;
+      console.error(e);
+    }
   }
 };
 
@@ -420,11 +628,18 @@ const analyze = async () => {
     isAnalyzed.value = false;
     feedbackError.value = null;
     const audioFile = new File([recordedBlob.value], "recording.mp3", { type: "audio/mpeg" });
+    const whisperOnlyScript = whisperTranscript.value.trim().replace(/\s+/g, " ");
     const requestData = {
       questionId: currentQuestion.value.question_id,
       koreanScript: koreanScript.value,
-      englishScript: sttResult.value,
+      englishScript: whisperOnlyScript,
     };
+    console.log("[Practice STT] analyze payload", {
+      whisperCharsRaw: whisperTranscript.value.length,
+      whisperCharsNormalized: requestData.englishScript.length,
+      recordingTime: recordingTime.value,
+      hasBlob: !!recordedBlob.value,
+    });
     const response = await practicesApi.savePracticeSession(practiceIdRef.value, { request: requestData, audio: audioFile });
     if (response.data.practiceAnswerId) pollForFeedback(response.data.practiceAnswerId);
   } catch (error) {
@@ -461,6 +676,7 @@ const resetState = (keepKoreanScript = false) => {
   whisperTranscript.value = "";
   tempTranscript.value = "";
   interimTranscript.value = "";
+  webSpeechPreviewTranscript.value = "";
 
   isAnalyzed.value = false;
   isAnalyzing.value = false;
@@ -475,6 +691,7 @@ const resetState = (keepKoreanScript = false) => {
 
   if (timerInterval) clearInterval(timerInterval);
   if (pollInterval) clearInterval(pollInterval);
+  clearWebSpeechFallbackTimer();
   isRecording.value = false;
   if (currentAudio.value) { currentAudio.value.pause(); currentAudio.value = null; }
   if (whisperSocket.value) { whisperSocket.value.close(); whisperSocket.value = null; }
@@ -506,7 +723,33 @@ const completePractice = () => {
 // ============================================
 // 8. Lifecycle Hooks
 // ============================================
+
+// 브라우저 뒤로가기 방지 및 처리
+let isExiting = false // 종료 중인지 확인하는 플래그
+
+const handlePopState = (event) => {
+  if (isExiting) {
+    // 이미 종료 중이면 그냥 넘어감
+    return
+  }
+  
+  // 뒤로가기 시 확인 창 표시
+  if (confirm('연습을 종료하시겠습니까? 지금까지의 진행 상황이 저장되지 않을 수 있습니다.')) {
+    // 확인을 누르면 /practice로 이동
+    isExiting = true
+    window.removeEventListener('popstate', handlePopState)
+    router.push('/practice')
+  } else {
+    // 취소를 누르면 다시 히스토리 앞으로 이동
+    history.pushState(null, '', location.href)
+  }
+}
+
 onMounted(async () => {
+  // 브라우저 뒤로가기 방지 설정
+  history.pushState(null, '', location.href)
+  window.addEventListener('popstate', handlePopState)
+
   let surveyId = Number(route.query.surveyId);
   const queryType = route.query.type;
 
@@ -554,6 +797,8 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  // 이벤트 리스너 제거
+  window.removeEventListener('popstate', handlePopState)
   resetState();
 });
 </script>
