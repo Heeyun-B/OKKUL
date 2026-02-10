@@ -1,11 +1,12 @@
 <script setup>
 import { computed } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import defaultProfile from '@/assets/images/default-profile.png'
 import okkulLogo from '@/assets/images/okkul_logo.png'
 
 const route = useRoute()
+const router = useRouter()
 const authStore = useAuthStore()
 
 // 로그인 여부
@@ -40,6 +41,19 @@ const handleLogout = () => {
   }
 }
 
+// 네비게이션 클릭 핸들러
+const handleNavClick = (path) => {
+  if (path === '/practice' && route.path === '/practice') {
+    // 이미 /practice에 있으면 강제로 초기화를 위해 임시 쿼리 추가 후 제거
+    router.push('/practice?t=' + Date.now()).then(() => {
+      router.replace('/practice')
+    })
+  } else {
+    // 다른 경로는 그냥 이동
+    router.push(path)
+  }
+}
+
 // 활성 메뉴
 const isActive = (path) => {
   // 1. 피드백 관련 경로 예외 처리
@@ -63,15 +77,16 @@ const isActive = (path) => {
 
       <!-- 네비게이션 메뉴 -->
       <nav v-if="isLoggedIn" class="nav-menu">
-        <router-link
+        <a
           v-for="item in navItems"
           :key="item.path"
-          :to="item.path"
+          @click.prevent="handleNavClick(item.path)"
           :class="['nav-link', { active: isActive(item.path) }]"
+          style="cursor: pointer;"
         >
           <span class="material-icons-outlined nav-icon">{{ item.icon }}</span>
           <span class="nav-label">{{ item.label }}</span>
-        </router-link>
+        </a>
       </nav>
       <div v-else class="nav-menu guest-menu">
         <span class="guest-msg">✨ 로그인하고 AI 꿀팁 받으세요!</span>
