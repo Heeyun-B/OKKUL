@@ -33,6 +33,7 @@ test-be:
       alias: postgres-test
     - name: redis:7.2-alpine
       alias: redis-test
+      command: ["-c", "max_connections=300"]
   variables:
     POSTGRES_DB: test_db
     POSTGRES_USER: test_user
