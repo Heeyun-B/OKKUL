@@ -268,7 +268,7 @@ public class ExamAnswerService {
 		}
 	}
 
-	@Async("feedbackAsyncExecutor")
+	@Async
 	@Transactional
 	public void feedbackAnswer(Long examId, Integer questionOrder, boolean useRealAi) {
 		// 1. 시험 답변 가져오기

@@ -22,13 +22,13 @@ public class AsyncConfig implements AsyncConfigurer {
 	private final AlarmService alarmService;
 
     @Override
-    @Bean(name = "feedbackAsyncExecutor") // Executor 빈으로 등록하고 이름을 부여합니다.
-    public Executor getAsyncExecutor() { // getAsyncExecutor() 메서드 오버라이드
+    @Bean(name = "feedbackTaskExecutor") // Spring Boot 기본 이름과 일치시켜 모니터링을 용이하게 합니다.
+    public Executor getAsyncExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(50); // 기본 스레드 수
-        executor.setMaxPoolSize(200); // 최대 스레드 수
-        executor.setQueueCapacity(100); // 큐 용량
-        executor.setThreadNamePrefix("AsyncExecutor-"); // 스레드 이름 접두사
+        executor.setCorePoolSize(50);
+        executor.setMaxPoolSize(200);
+        executor.setQueueCapacity(100);
+        executor.setThreadNamePrefix("AsyncExecutor-");
         executor.initialize();
         return executor;
     }

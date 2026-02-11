@@ -135,7 +135,7 @@ public class ExamService {
 
 
 	@Transactional
-	@Async("feedbackAsyncExecutor")
+	@Async
 	public void examCreateReport(Long examId, boolean useRealAi) {
 		// 1. 시험 검색
 		Exam exam = examRepository.findById(examId).orElseThrow(

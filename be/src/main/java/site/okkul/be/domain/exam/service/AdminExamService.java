@@ -43,7 +43,7 @@ public class AdminExamService {
 
 
 	@Transactional
-	@Async("feedbackAsyncExecutor")
+	@Async
 	public void adminExamReportRecreate(Long examId) {
 		// 1. 시험 검색
 		Exam exam = examRepository.findById(examId).orElseThrow(
@@ -90,7 +90,7 @@ public class AdminExamService {
 	}
 
 
-	@Async("feedbackAsyncExecutor")
+	@Async("applicationTaskExecutor")
 	@Transactional
 	public void adminExamAnswerReportRecreate(Long examId, Integer questionOrder) {
 		// 1. 시험 답변 가져오기
