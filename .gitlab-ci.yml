@@ -31,10 +31,9 @@ test-be:
   services:
     - name: postgres:16.11
       alias: postgres-test
-      command: ["postgres", "-c", "max_connections=300"] # PostgreSQL command 수정
+      command: ["postgres", "-c", "max_connections=300"]
     - name: redis:7.2-alpine
       alias: redis-test
-      command: ["postgres", "-c", "max_connections=300"]
   variables:
     POSTGRES_DB: test_db
     POSTGRES_USER: test_user
