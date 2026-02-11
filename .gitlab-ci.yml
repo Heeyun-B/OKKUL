@@ -31,7 +31,7 @@ test-be:
   services:
     - name: postgres:16.11
       alias: postgres-test
-      command: ["postgres", "-c", "max_connections=300"]
+      options: "--max_connections=300" # options 필드를 사용하여 max_connections 설정
     - name: redis:7.2-alpine
       alias: redis-test
       command: ["redis-server", "--requirepass", "1234"]
