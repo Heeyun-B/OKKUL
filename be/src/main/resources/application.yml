@@ -9,7 +9,7 @@ spring:
     username: ${DATABASE_USERNAME:postgres}
     password: ${DATABASE_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
-    hikari:
+    hikari:     # Hikari max pool size 설정
       maximum-pool-size: 100
 
   jpa:
