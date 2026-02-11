@@ -7,6 +7,7 @@ services:
       # 핵심: 호스트의 로컬 루프백(127.0.0.1) 주소에만 포트를 바인딩합니다.
       # 외부 IP에서는 이 포트가 열려있지 않은 것으로 보입니다.
       - "127.0.0.1:5432:5432"
+    command: postgres -c 'max_connections=150'
     environment:
       POSTGRES_USER: root_admin        # 최상위 관리자 계정 (운영 시 변경 권장)
       POSTGRES_PASSWORD: root_password # 관리자 비밀번호 (운영 시 변경 필수)
