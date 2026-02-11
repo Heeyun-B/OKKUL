@@ -6,9 +6,12 @@ import org.springframework.aop.interceptor.AsyncUncaughtExceptionHandler;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.AsyncConfigurer;
 import org.springframework.scheduling.annotation.EnableAsync;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import site.okkul.be.global.exception.BusinessException;
 import site.okkul.be.global.exception.SystemException;
 import site.okkul.be.infra.alarm.AlarmService;
+
+import java.util.concurrent.Executor; // Executor import 추가
 
 @Slf4j
 @EnableAsync
@@ -16,6 +19,17 @@ import site.okkul.be.infra.alarm.AlarmService;
 @RequiredArgsConstructor
 public class AsyncConfig implements AsyncConfigurer {
 	private final AlarmService alarmService;
+
+    @Override
+    public Executor getAsyncExecutor() { // getAsyncExecutor() 메서드 오버라이드
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(50); // 기본 스레드 수
+        executor.setMaxPoolSize(200); // 최대 스레드 수
+        executor.setQueueCapacity(100); // 큐 용량
+        executor.setThreadNamePrefix("AsyncExecutor-"); // 스레드 이름 접두사
+        executor.initialize();
+        return executor;
+    }
 
 	@Override
 	public AsyncUncaughtExceptionHandler getAsyncUncaughtExceptionHandler() {
