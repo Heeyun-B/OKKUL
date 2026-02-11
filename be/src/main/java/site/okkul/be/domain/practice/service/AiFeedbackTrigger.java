@@ -42,7 +42,7 @@ public class AiFeedbackTrigger {
     /**
      * AI 피드백 요청을 비동기적으로 처리하는 메소드
      */
-    @Async
+    @Async("feedbackAsyncExecutor")
     @Transactional
     public void triggerAiFeedback(Long practiceAnswerId, boolean useRealAi) { // boolean 파라미터 추가
         log.info("비동기 피드백 처리 시작. PracticeAnswer ID: {}, useRealAi: {}", practiceAnswerId, useRealAi);

@@ -3,6 +3,7 @@ package site.okkul.be.global.config;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.aop.interceptor.AsyncUncaughtExceptionHandler;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.AsyncConfigurer;
 import org.springframework.scheduling.annotation.EnableAsync;
@@ -21,6 +22,7 @@ public class AsyncConfig implements AsyncConfigurer {
 	private final AlarmService alarmService;
 
     @Override
+    @Bean(name = "feedbackAsyncExecutor") // Executor 빈으로 등록하고 이름을 부여합니다.
     public Executor getAsyncExecutor() { // getAsyncExecutor() 메서드 오버라이드
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(50); // 기본 스레드 수
