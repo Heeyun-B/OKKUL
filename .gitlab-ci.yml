@@ -81,9 +81,13 @@ build-be:
     - apk add --no-cache docker docker-cli-compose
     - chmod +x be/gradlew
   script:
-    - echo "Backend 이미지 빌드(테스트 제외)..."
+    - echo "Backend 이미지 빌드 시작 (캐시 초기화 포함)..."
     - cd be
-    - ./gradlew bootBuildImage --imageName=backend:$CI_COMMIT_REF_SLUG -x test
+    - ./gradlew bootBuildImage \
+      --imageName=backend:$CI_COMMIT_REF_SLUG \
+      --pull-policy ALWAYS \
+      -P"spring.boot.build-image.builderCache.volume.name=cache-${CI_JOB_ID}" \
+      -x test
 
 # [FE 빌드] - Docker 환경이면 충분
 build-fe:
