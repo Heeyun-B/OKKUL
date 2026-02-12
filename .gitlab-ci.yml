@@ -43,7 +43,7 @@ test-be:
     DATABASE_PASSWORD: test_password
     REDIS_HOST: redis-test
     REDIS_PORT: 6379
-    REDIS_PASSWORD: "1234"
+    REDIS_PASSWORD: "1234" # Added this as it was in the user's provided .gitlab-ci.yml
   tags:
     - aws-ec2
   rules:
@@ -81,7 +81,7 @@ build-be:
   script:
     - echo "Backend 이미지 빌드(테스트 제외)..."
     - cd be
-    - ./gradlew bootBuildImage --imageName=backend:$CI_COMMIT_REF_SLUG -x test
+    - ./gradlew bootBuildImage --imageName=backend:$CI_COMMIT_REF_SLUG --pull-policy ALWAYS -x test
 
 # [FE 빌드] - Docker 환경이면 충분
 build-fe:
