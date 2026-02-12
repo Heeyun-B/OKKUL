@@ -43,6 +43,7 @@ test-be:
     DATABASE_PASSWORD: test_password
     REDIS_HOST: redis-test
     REDIS_PORT: 6379
+    REDIS_PASSWORD: "1234"
   tags:
     - aws-ec2
   rules:
