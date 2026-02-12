@@ -68,6 +68,8 @@ build-be:
   stage: build
   image: eclipse-temurin:21-jdk-alpine
   needs: ["test-be"] # 테스트 성공 후 즉시 시작
+  variables:
+    BP_BUILD_IMAGE_PULL_POLICY: "always"
   tags:
     - aws-ec2
   rules:
@@ -81,7 +83,7 @@ build-be:
   script:
     - echo "Backend 이미지 빌드(테스트 제외)..."
     - cd be
-    - ./gradlew bootBuildImage --imageName=backend:$CI_COMMIT_REF_SLUG --pull-policy ALWAYS -x test
+    - ./gradlew bootBuildImage --imageName=backend:$CI_COMMIT_REF_SLUG -x test
 
 # [FE 빌드] - Docker 환경이면 충분
 build-fe:
