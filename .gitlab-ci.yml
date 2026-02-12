@@ -31,6 +31,8 @@ test-be:
   services:
     - name: postgres:16.11
       alias: postgres-test
+      variables:
+        PGOPTIONS: "-c max_connections=300"
     - name: redis:7.2-alpine
       alias: redis-test
       command: ["redis-server", "--requirepass", "1234"]
@@ -38,7 +40,6 @@ test-be:
     POSTGRES_DB: test_db
     POSTGRES_USER: test_user
     POSTGRES_PASSWORD: test_password
-    PGOPTIONS: "-c max_connections=300"
     DATABASE_URL: jdbc:postgresql://postgres-test:5432/test_db
     DATABASE_USERNAME: test_user
     DATABASE_PASSWORD: test_password
