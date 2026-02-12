@@ -1,4 +1,5 @@
 stages:
+  - build-db-image
   - test
   - build
   - deploy
@@ -20,6 +21,23 @@ cache:
     - be/.gradle/caches
   policy: pull-push
 
+build-postgres-image:
+  stage: build-db-image
+  image: docker:26-cli # Use a Docker client image
+  services:
+    - docker:26-dind # Docker-in-Docker service
+  variables:
+    DOCKER_HOST: tcp://docker:2375/ # Connect to the Dind service
+    DOCKER_TLS_CERTDIR: "" # Disable TLS for simplicity in CI, or configure it properly
+  script:
+    - cd be
+    - docker build -t custom-postgres -f Dockerfile.postgres . # Build custom image and tag it
+  rules:
+    - changes:
+        - be/Dockerfile.postgres
+        - be/custom_max_connections.conf
+    - if: '$CI_COMMIT_BRANCH == "cicd"' # Always build on cicd branch
+    
 # --------------------------------------------------------------------------
 # 1. TEST 스테이지
 # --------------------------------------------------------------------------
@@ -28,11 +46,10 @@ cache:
 test-be:
   stage: test
   image: eclipse-temurin:21-jdk-alpine
+  needs: ["build-postgres-image"] # Ensure custom image is built first
   services:
-    - name: postgres:16.11
+    - name: custom-postgres # Use the custom built image
       alias: postgres-test
-      variables:
-        PGOPTIONS: "-c max_connections=300"
     - name: redis:7.2-alpine
       alias: redis-test
       command: ["redis-server", "--requirepass", "1234"]
