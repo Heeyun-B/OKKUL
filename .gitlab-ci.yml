@@ -65,7 +65,12 @@ test-be:
 # [BE 이미지 빌드] - 특정 3개 브랜치 + be 폴더 변경 시
 build-be:
   stage: build
-  image: eclipse-temurin:21-jdk-alpine
+  image: docker:26-cli # Use a Docker client image for building Docker images
+  services:
+    - docker:26-dind # Docker-in-Docker service
+  variables:
+    DOCKER_HOST: tcp://docker:2375/ # Connect to the Dind service
+    DOCKER_TLS_CERTDIR: "" # Disable TLS for simplicity in CI, or configure it properly
   needs: ["test-be"] # 테스트 성공 후 즉시 시작
   tags:
     - aws-ec2
@@ -74,8 +79,7 @@ build-be:
       changes:
         - be/**/*
   before_script:
-    - apk update
-    - apk add --no-cache docker docker-cli-compose
+    # Docker is already available in docker:26-cli image, and Dind service is running
     - chmod +x be/gradlew
   script:
     - echo "Backend 이미지 빌드(테스트 제외)..."
