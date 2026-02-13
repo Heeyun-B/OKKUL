@@ -81,8 +81,9 @@ build-be:
     - apk add --no-cache docker docker-cli-compose
     - chmod +x be/gradlew
   script:
+    - cd be  # 1. 먼저 백엔드 폴더로 이동
     - >
-      ./be/gradlew bootBuildImage 
+      ./gradlew bootBuildImage 
       --imageName=backend:$CI_COMMIT_REF_SLUG 
       --pull-policy ALWAYS 
       -P"spring.boot.build-image.builderCache.volume.name=cache-${CI_JOB_ID}" 
