@@ -82,7 +82,7 @@ build-be:
     - chmod +x be/gradlew
   script:
     - >
-      ./gradlew bootBuildImage 
+      ./be/gradlew bootBuildImage 
       --imageName=backend:$CI_COMMIT_REF_SLUG 
       --pull-policy ALWAYS 
       -P"spring.boot.build-image.builderCache.volume.name=cache-${CI_JOB_ID}" 
