@@ -109,16 +109,3 @@
 |  Database   |       MySQL, Redis       | 사용자 정보, 학습 데이터, 오디오 로그 저장 |
 |    Infra    |       미정       |           배포 및 스토리지 관리            |
 | Cooperation |       미정       |                  협업 툴                   |
-
-기술 스택은 프로젝트 진행 상황에 따라 변경될 수 있습니다.
-
-6. 팀원 및 역할 분담 (Team & Roles)
-
-| R&R (Role and Responsibilities) | 이름   | 포지션                | 담당 역할 (Main/Sub) |
-| ------------------------------- | ------ | --------------------- | -------------------- |
-| TBD                             | 공영재 | (Main) AI |  |
-| TBD                             | 김남주 | (Main) Infra | (Sub) Back |
-| TBD                             | 김지을 | (Main) Back | (Sub) Front |
-| TBD                             | 이승민 | (Main) Data | (Sub) AI |
-| TBD                             | 변희연 | (Main) Front | (Sub) PM / Data |
-| TBD                             | 최성연 | (Main) Back | (Sub) Infra |
