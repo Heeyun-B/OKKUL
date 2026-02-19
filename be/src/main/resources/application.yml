@@ -94,4 +94,4 @@ ai:
 
 notification:
   mattermost:
-    webhook-url: ${MATTERMOST_WEBHOOK_URL:https://meeting.ssafy.com/hooks/wy4zz3nhypfbfeeq6nn7f5mqhy}
+    webhook-url: ${MATTERMOST_WEBHOOK_URL}
